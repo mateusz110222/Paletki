@@ -15,6 +15,8 @@ type ReportRecord = ReportRow & {
 interface ReportParams {
     mode: Query<"history" | "current">;
     from?: Query<string>; to?: Query<string>; statuses?: Query<string>;
+    from_time?: Query<string>; to_time?: Query<string>;
+    pallet_id?: Query<string>;
     previous_status?: Query<string>; changes_only?: Query<boolean>; washed_only?: Query<boolean>;
     limit?: Query<number>; offset?: Query<number>;
     before_timestamp?: Query<string>; before_id?: Query<number>;
@@ -28,12 +30,19 @@ export function validReportDate(value: string): boolean {
     return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+const reportTimePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
 export const GetReports = api({method: "GET", path: "/pallets/reports", expose: true, auth: true},
     async (params: ReportParams): Promise<{rows: ReportRow[]; total_count?: number; next_offset?: number; next_before_timestamp?: string; next_before_id?: number}> => {
         requireMaintenanceUser();
         const from = params.from || null;
         const to = params.to || null;
+        const fromTime = params.from_time;
+        const toTime = params.to_time;
+        const start = from && `${from}T${fromTime ?? '00:00'}`;
+        const end = to && `${to}T${toTime ?? '00:00'}`;
         const statuses = params.statuses?.split(",").filter(Boolean) ?? [];
+        const palletId = params.pallet_id?.trim() || null;
         const previousStatus = params.previous_status || null;
         const changesOnly = params.changes_only ?? false;
         const washedOnly = params.washed_only ?? false;
@@ -43,7 +52,11 @@ export const GetReports = api({method: "GET", path: "/pallets/reports", expose: 
         const beforeId = params.before_id ?? null;
         const hasCursor = beforeTimestamp !== null || beforeId !== null;
         if (!['history', 'current'].includes(params.mode) || (from && !validReportDate(from)) ||
-            (to && !validReportDate(to)) || (from && to && from > to) ||
+            (to && !validReportDate(to)) ||
+            (fromTime !== undefined && (!from || !reportTimePattern.test(fromTime))) ||
+            (toTime !== undefined && (!to || !reportTimePattern.test(toTime))) ||
+            (start && to && start > `${to}T${toTime ?? '23:59'}`) ||
+            (palletId !== null && palletId.length > 100) ||
             statuses.some(status => !PALLET_STATUSES.includes(status as typeof PALLET_STATUSES[number])) ||
             (previousStatus !== null && !PALLET_STATUSES.includes(previousStatus as typeof PALLET_STATUSES[number])) ||
             (params.mode === "current" && (previousStatus !== null || changesOnly || washedOnly)) ||
@@ -54,6 +67,9 @@ export const GetReports = api({method: "GET", path: "/pallets/reports", expose: 
         const effectiveOffset = hasCursor ? 0 : offset;
         const statusFilter = statuses.join(",");
         const palletStatuses = PALLET_STATUSES.join(",");
+        // Encore binds integers here. PostgreSQL applies a calendar day before timezone conversion or a minute after it.
+        const endDays = toTime === undefined ? 1 : 0;
+        const endMinutes = 1 - endDays;
         const rows = params.mode === "history"
             ? await db.queryAll<ReportRecord>`SELECT a.id, a.pallet_id, p.project, p.model, p.machine,
                 a.previous_status, a.new_status AS status, to_char(a.timestamp AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS timestamp,
@@ -93,8 +109,11 @@ export const GetReports = api({method: "GET", path: "/pallets/reports", expose: 
                       ))
                     ORDER BY d.id DESC LIMIT 1
                 ) damage ON true
-                WHERE (${from}::date IS NULL OR a.timestamp >= (${from}::date::timestamp AT TIME ZONE 'Europe/Warsaw'))
-                  AND (${to}::date IS NULL OR a.timestamp < ((${to}::date + 1)::timestamp AT TIME ZONE 'Europe/Warsaw'))
+                WHERE (${start}::text IS NULL OR a.timestamp >= (${start}::text::timestamp AT TIME ZONE 'Europe/Warsaw'))
+                  AND (${end}::text IS NULL OR a.timestamp < (
+                    ((${end}::text::timestamp + ${endDays}::int * INTERVAL '1 day') AT TIME ZONE 'Europe/Warsaw')
+                    + ${endMinutes}::int * INTERVAL '1 minute'))
+                  AND (${palletId}::text IS NULL OR strpos(lower(a.pallet_id), lower(${palletId})) > 0)
                   AND (${statusFilter} = '' OR a.new_status = ANY(string_to_array(${statusFilter}, ',')))
                   AND (${previousStatus}::text IS NULL OR a.previous_status = ${previousStatus})
                   AND (NOT ${changesOnly}::boolean OR (
@@ -120,16 +139,22 @@ export const GetReports = api({method: "GET", path: "/pallets/reports", expose: 
                 LEFT JOIN LATERAL (SELECT defect_name, kind FROM operator_reports
                     WHERE pallet_id = p.pallet_id AND closed_at IS NULL ORDER BY id DESC LIMIT 1) r ON true
                 WHERE p.deleted_at IS NULL
-                  AND (${from}::date IS NULL OR p.status_changed_at >= (${from}::date::timestamp AT TIME ZONE 'Europe/Warsaw'))
-                  AND (${to}::date IS NULL OR p.status_changed_at < ((${to}::date + 1)::timestamp AT TIME ZONE 'Europe/Warsaw'))
+                  AND (${start}::text IS NULL OR p.status_changed_at >= (${start}::text::timestamp AT TIME ZONE 'Europe/Warsaw'))
+                  AND (${end}::text IS NULL OR p.status_changed_at < (
+                    ((${end}::text::timestamp + ${endDays}::int * INTERVAL '1 day') AT TIME ZONE 'Europe/Warsaw')
+                    + ${endMinutes}::int * INTERVAL '1 minute'))
+                  AND (${palletId}::text IS NULL OR strpos(lower(p.pallet_id), lower(${palletId})) > 0)
                   AND (${statusFilter} = '' OR p.status = ANY(string_to_array(${statusFilter}, ',')))
                   AND (${beforeTimestamp}::timestamptz IS NULL OR (p.status_changed_at, p.id) < (${beforeTimestamp}::timestamptz, ${beforeId}::int))
                 ORDER BY p.status_changed_at DESC, p.id DESC LIMIT ${limit + 1} OFFSET ${effectiveOffset}`;
         const totalRow = hasCursor ? null : params.mode === "history"
             ? await db.queryRow<{total: number}>`SELECT COUNT(*)::int AS total
                 FROM pallet_audit_logs a JOIN pallet_details p ON p.pallet_id = a.pallet_id
-                WHERE (${from}::date IS NULL OR a.timestamp >= (${from}::date::timestamp AT TIME ZONE 'Europe/Warsaw'))
-                  AND (${to}::date IS NULL OR a.timestamp < ((${to}::date + 1)::timestamp AT TIME ZONE 'Europe/Warsaw'))
+                WHERE (${start}::text IS NULL OR a.timestamp >= (${start}::text::timestamp AT TIME ZONE 'Europe/Warsaw'))
+                  AND (${end}::text IS NULL OR a.timestamp < (
+                    ((${end}::text::timestamp + ${endDays}::int * INTERVAL '1 day') AT TIME ZONE 'Europe/Warsaw')
+                    + ${endMinutes}::int * INTERVAL '1 minute'))
+                  AND (${palletId}::text IS NULL OR strpos(lower(a.pallet_id), lower(${palletId})) > 0)
                   AND (${statusFilter} = '' OR a.new_status = ANY(string_to_array(${statusFilter}, ',')))
                   AND (${previousStatus}::text IS NULL OR a.previous_status = ${previousStatus})
                   AND (NOT ${changesOnly}::boolean OR (
@@ -144,8 +169,11 @@ export const GetReports = api({method: "GET", path: "/pallets/reports", expose: 
             : await db.queryRow<{total: number}>`SELECT COUNT(*)::int AS total
                 FROM pallet_details p
                 WHERE p.deleted_at IS NULL
-                  AND (${from}::date IS NULL OR p.status_changed_at >= (${from}::date::timestamp AT TIME ZONE 'Europe/Warsaw'))
-                  AND (${to}::date IS NULL OR p.status_changed_at < ((${to}::date + 1)::timestamp AT TIME ZONE 'Europe/Warsaw'))
+                  AND (${start}::text IS NULL OR p.status_changed_at >= (${start}::text::timestamp AT TIME ZONE 'Europe/Warsaw'))
+                  AND (${end}::text IS NULL OR p.status_changed_at < (
+                    ((${end}::text::timestamp + ${endDays}::int * INTERVAL '1 day') AT TIME ZONE 'Europe/Warsaw')
+                    + ${endMinutes}::int * INTERVAL '1 minute'))
+                  AND (${palletId}::text IS NULL OR strpos(lower(p.pallet_id), lower(${palletId})) > 0)
                   AND (${statusFilter} = '' OR p.status = ANY(string_to_array(${statusFilter}, ',')))`;
         const hasMore = rows.length > limit;
         const pageRows = rows.slice(0, limit);

@@ -385,7 +385,7 @@ trusted production networks at the firewall or reverse proxy.
 - UR/ME/IT can edit open reports. The original report and its linked history entry are overwritten atomically: no previous text or correction event is retained. Original operator and reporting time remain; the report exposes its last editor and edit time. Returning a pallet to production closes its reports.
 - Unblocking requires a comment; blocked pallets show their reason in the scanner.
 - Pallets have a required machine (`WSM`, `SSM`, `COAT`), independent of FIS. Migration 7 assigns WSM to existing pallets. No old damage reports are imported.
-- `/reports` provides paginated history/current-state reports for UR/ME/IT and complete XLSX export. Dates cover complete days in Europe/Warsaw. Current-state dates refer to status entry, not the last production cycle. Project/model/machine columns show current metadata.
+- `/reports` provides paginated history/current-state reports for UR/ME/IT and complete XLSX export. Report filters use Europe/Warsaw and cover complete days by default. Add `from_time` or `to_time` in `HH:mm` format alongside `from` or `to` to narrow either boundary. The end time includes the entire selected minute. Current-state dates refer to status entry, not the last production cycle. Project/model/machine columns show current metadata.
 - `pnpm test:postgres` runs endpoint and migration tests on its own disposable PostgreSQL Docker container; it does not require Encore's daemon or touch the application's database.
 
 ### Updated navigation and audit

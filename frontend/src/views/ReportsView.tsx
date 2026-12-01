@@ -1,15 +1,16 @@
-import {useRef, useState} from 'react';
+import {useEffect, useId, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {Link, useLocation, useSearchParams} from 'react-router';
-import {Download, FileSpreadsheet, RefreshCw, CalendarClock, ArrowRight, FilterX, SlidersHorizontal, X} from 'lucide-react';
+import {Download, FileSpreadsheet, RefreshCw, CalendarClock, ArrowRight, FilterX, Search, SlidersHorizontal, X} from 'lucide-react';
 import {PALLET_STATUSES, type PalletStatus} from '@backend/shared/types';
 import type {ReportRow} from '@backend/shared/types';
 import {useAuth} from '../auth/AuthContext';
 import {useTranslation, type TranslationKey} from '../i18n/LanguageContext';
 import {PalletStatusSpan} from '../components/PalletStatusSpan';
-import {InputField, SelectField} from '../components/FormFields';
+import {SelectField} from '../components/FormFields';
 import {Pagination} from '../components/Pagination';
 import {getErrorMessage} from '../lib/errors';
+import {ReportDateRange} from '../components/ReportDateRange';
 import {SavedReportFilters} from '../components/SavedReportFilters';
 
 const presets: {label: TranslationKey; previous?: PalletStatus; status?: PalletStatus; changesOnly?: boolean; washedOnly?: boolean}[] = [
@@ -26,17 +27,40 @@ const presets: {label: TranslationKey; previous?: PalletStatus; status?: PalletS
 const defaultPageSize = 50;
 const allowedPageSizes = [25, 50, 100, 200] as const;
 const palletStatus = (value: string | null) => PALLET_STATUSES.find(status => status === value);
-const clearedFilters = {from: '', to: '', previous: '', status: '', changes: '', washed: ''};
+const clearedFilters = {from: '', to: '', from_time: '', to_time: '', pallet_id: '', previous: '', status: '', changes: '', washed: ''};
 const statusFieldClass = 'flex min-w-0 flex-col gap-1.5 min-[360px]:max-[419px]:col-span-2';
+
+function formatReportDescription(description: string, defectLabel: string | null): string | null {
+    const trimmed = description.trim();
+    if (!trimmed) return defectLabel ? null : '—';
+    if (!defectLabel) return description;
+    if (trimmed === defectLabel) return null;
+    const suffix = ` — ${defectLabel}`;
+    if (trimmed.endsWith(suffix)) {
+        const prefix = trimmed.slice(0, -suffix.length).trim();
+        return prefix || null;
+    }
+    const index = description.indexOf(suffix);
+    if (index !== -1) {
+        const cleaned = `${description.slice(0, index)}${description.slice(index + suffix.length)}`.trim();
+        return cleaned || null;
+    }
+    return description;
+}
 
 function readScope(params: URLSearchParams) {
     const from = params.get('from') || '';
     const to = params.get('to') || '';
+    const fromTime = params.get('from_time') || '';
+    const toTime = params.get('to_time') || '';
+    const palletId = params.get('pallet_id') || '';
     const previous = palletStatus(params.get('previous'));
     const status = palletStatus(params.get('status'));
     const changesOnly = params.get('changes') === '1';
     const washedOnly = params.get('washed') === '1';
-    return {from, to, previous, status, changesOnly, washedOnly, hasFilters: Boolean(from || to || previous || status || changesOnly || washedOnly), invalidDates: Boolean(from && to && from > to)};
+    const invalidDates = Boolean(from && to && `${from}T${fromTime || '00:00'}` > `${to}T${toTime || '23:59'}`);
+    return {from, to, fromTime, toTime, palletId, previous, status, changesOnly, washedOnly,
+        hasFilters: Boolean(from || to || fromTime || toTime || palletId || previous || status || changesOnly || washedOnly), invalidDates};
 }
 
 function updateScope(params: URLSearchParams, values: Record<string, string | undefined>) {
@@ -54,11 +78,14 @@ export function ReportsView() {
     const {t, language} = useTranslation();
     const {search} = useLocation();
     const [params, setParams] = useSearchParams();
+    const palletSearchId = useId();
     const dialog = useRef<HTMLDialogElement>(null);
+    const [editingBoundary, setEditingBoundary] = useState<'from' | 'to' | null>(null);
     const [draftParams, setDraftParams] = useState(() => new URLSearchParams());
     const requestedLimit = Number(params.get('limit'));
     const pageSize = (allowedPageSizes as readonly number[]).includes(requestedLimit) ? requestedLimit : defaultPageSize;
-    const {from, to, previous, status, changesOnly, washedOnly, hasFilters, invalidDates} = readScope(params);
+    const {from, to, fromTime, toTime, palletId, previous, status, changesOnly, washedOnly, hasFilters, invalidDates} = readScope(params);
+    const [palletSearch, setPalletSearch] = useState(palletId);
     const draft = readScope(draftParams);
     const requestedOffset = Number(params.get('offset'));
     const offset = Number.isSafeInteger(requestedOffset) && requestedOffset > 0 && requestedOffset % pageSize === 0 ? requestedOffset : 0;
@@ -66,7 +93,22 @@ export function ReportsView() {
     const [exporting, setExporting] = useState(false);
     const [exportError, setExportError] = useState('');
     const filters = {mode: 'history' as const, from: from || undefined, to: to || undefined,
+        from_time: fromTime || undefined, to_time: toTime || undefined, pallet_id: palletId || undefined,
         previous_status: previous, statuses: status, changes_only: changesOnly || undefined, washed_only: washedOnly || undefined, acceptLanguage: language};
+
+    useEffect(() => {
+        setPalletSearch(palletId);
+    }, [palletId]);
+
+    useEffect(() => {
+        const trimmed = palletSearch.trim();
+        if (trimmed === palletId) return;
+        const timer = window.setTimeout(() => {
+            setExportError('');
+            setParams(current => updateScope(current, {pallet_id: trimmed || undefined}), {replace: true});
+        }, 250);
+        return () => window.clearTimeout(timer);
+    }, [palletSearch, palletId, setParams]);
     const query = useQuery({queryKey: ['reports', filters, offset, pageSize], enabled: !invalidDates,
         queryFn: () => apiClient.pallet.GetReports({...filters, offset, limit: pageSize})});
     const totalItems = query.data?.total_count;
@@ -132,6 +174,9 @@ export function ReportsView() {
     const savedQuery = new URLSearchParams();
     if (draft.from) savedQuery.set('from', draft.from);
     if (draft.to) savedQuery.set('to', draft.to);
+    if (draft.fromTime) savedQuery.set('from_time', draft.fromTime);
+    if (draft.toTime) savedQuery.set('to_time', draft.toTime);
+    if (draft.palletId) savedQuery.set('pallet_id', draft.palletId);
     if (draft.previous) savedQuery.set('previous', draft.previous);
     if (draft.status) savedQuery.set('status', draft.status);
     if (draft.changesOnly) savedQuery.set('changes', '1');
@@ -144,15 +189,43 @@ export function ReportsView() {
     };
     return <div className="space-y-5 text-brand-text">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-border bg-brand-surface px-3 py-2.5 sm:px-5">
-            <button type="button" aria-haspopup="dialog" disabled={exporting}
-                onClick={() => {setDraftParams(updateScope(params, {})); dialog.current?.showModal();}}
-                className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 text-sm font-bold disabled:opacity-40 ${hasFilters ? 'border-brand-accent bg-brand-accent/10 text-brand-accent' : 'border-brand-border hover:bg-brand-surface-high'}`}>
-                <SlidersHorizontal size={16} aria-hidden="true"/>{t('reports_filters')}
-            </button>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+                <button type="button" aria-haspopup="dialog" disabled={exporting}
+                    onClick={() => {setDraftParams(updateScope(params, {})); setEditingBoundary(null); dialog.current?.showModal();}}
+                    className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 text-sm font-bold disabled:opacity-40 ${hasFilters ? 'border-brand-accent bg-brand-accent/10 text-brand-accent' : 'border-brand-border hover:bg-brand-surface-high'}`}>
+                    <SlidersHorizontal size={16} aria-hidden="true"/>{t('reports_filters')}
+                </button>
+                <div className="relative flex min-h-11 min-w-44 flex-1 items-center rounded-xl border border-brand-border bg-brand-bg px-3 transition-colors focus-within:border-brand-accent sm:max-w-72">
+                    <label htmlFor={palletSearchId} className="sr-only">{t('reports_search_pallet')}</label>
+                    <Search size={15} aria-hidden="true" className="shrink-0 text-brand-text-muted"/>
+                    <input
+                        id={palletSearchId}
+                        name="pallet_id"
+                        type="text"
+                        value={palletSearch}
+                        disabled={exporting}
+                        maxLength={100}
+                        placeholder={t('reports_search_pallet')}
+                        onChange={event => setPalletSearch(event.target.value)}
+                        onKeyDown={event => {
+                            if (event.key === 'Enter') {
+                                event.preventDefault();
+                                updateParams({pallet_id: palletSearch.trim() || undefined});
+                            }
+                        }}
+                        className="min-w-0 flex-1 bg-transparent px-2 font-mono text-sm text-brand-text outline-none placeholder:font-sans placeholder:text-brand-text-muted"
+                    />
+                    {palletSearch && <button type="button" aria-label={t('reports_search_pallet_clear')}
+                        onClick={() => {setPalletSearch(''); updateParams({pallet_id: undefined});}}
+                        className="flex size-7 shrink-0 items-center justify-center rounded-md text-brand-text-muted hover:bg-brand-surface-high hover:text-brand-text">
+                        <X size={14} aria-hidden="true"/>
+                    </button>}
+                </div>
+            </div>
             <button type="button" disabled={exporting || invalidDates || query.isPending || query.isError || !query.data?.rows.length} onClick={() => void exportReport()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-accent px-5 text-xs font-black text-brand-on-accent transition-colors hover:bg-brand-accent/90 disabled:opacity-40"><Download size={17}/>{t(exporting ? 'reports_exporting' : 'reports_export')}</button>
         </div>
-        <dialog ref={dialog} aria-labelledby="report-scope-title"
-            className="ui-dialog fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-2xl overflow-hidden rounded-2xl border border-brand-border bg-brand-surface p-0 text-brand-text shadow-2xl open:flex open:flex-col">
+        <dialog ref={dialog} aria-labelledby="report-scope-title" onClose={() => setEditingBoundary(null)}
+            className="ui-dialog fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-2xl flex-col overflow-hidden rounded-2xl border border-brand-border bg-brand-surface p-0 text-brand-text shadow-2xl open:flex">
             <header className="flex shrink-0 items-center justify-between gap-3 border-b border-brand-border bg-brand-surface-high/25 px-4 py-2.5 sm:px-5">
                 <h2 id="report-scope-title" className="flex items-center gap-2 text-base font-bold"><SlidersHorizontal size={17} aria-hidden="true"/>{t('reports_filters')}</h2>
                 <button type="button" aria-label={t('btn_close')} onClick={() => dialog.current?.close()}
@@ -161,6 +234,9 @@ export function ReportsView() {
                 </button>
             </header>
             <div className="min-h-0 space-y-5 overflow-y-auto p-4 sm:p-5">
+                <ReportDateRange from={{date: draft.from, time: draft.fromTime}} to={{date: draft.to, time: draft.toTime}}
+                    active={editingBoundary} onActiveChange={setEditingBoundary}
+                    onChange={(boundary, {date, time}) => editScope({[boundary]: date, [`${boundary}_time`]: time})}/>
                 <fieldset disabled={exporting} className="min-w-0">
                     <legend className="mb-2 text-xs font-bold uppercase tracking-wider text-brand-text-muted">{t('reports_presets')}</legend>
                     <div className="flex flex-wrap gap-2">
@@ -177,8 +253,6 @@ export function ReportsView() {
                     </div>
                 </fieldset>
                 <div className="grid gap-4 min-[360px]:grid-cols-2">
-                    <InputField label={t('reports_from')} type="date" value={draft.from} onChange={e => editScope({from: e.target.value})}/>
-                    <InputField label={t('reports_to')} type="date" value={draft.to} onChange={e => editScope({to: e.target.value})}/>
                     <SelectField label={t('reports_previous')} fieldClassName={statusFieldClass} value={draft.previous ?? ''} onChange={e => editScope({previous: e.target.value, changes: undefined, washed: undefined})}>
                         <option value="">{t('reports_any_status')}</option>
                         {PALLET_STATUSES.map(value => <option key={value} value={value}>{statusLabel(value)}</option>)}
@@ -191,11 +265,11 @@ export function ReportsView() {
                 {draft.invalidDates && <p role="alert" className="text-sm font-semibold text-red-400">{t('reports_invalid_dates')}</p>}
                 {user && <SavedReportFilters key={user.username} username={user.username}
                     query={draft.invalidDates ? '' : savedQuery.toString()} disabled={exporting}
-                    onApply={query => setDraftParams(updateScope(new URLSearchParams(query), {}))}/>}
+                    onApply={query => {setEditingBoundary(null); setDraftParams(updateScope(new URLSearchParams(query), {}));}}/>}
             </div>
             <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-brand-border bg-brand-surface px-4 py-2.5 text-xs text-brand-text-muted sm:px-5">
                 <span className="mr-auto inline-flex w-full items-center gap-2 min-[420px]:w-auto"><CalendarClock size={14} aria-hidden="true"/>Europe/Warsaw</span>
-                <button type="button" disabled={!draft.hasFilters} onClick={() => editScope(clearedFilters)} className="flex min-h-9 items-center gap-1.5 px-2 font-bold transition-colors hover:text-brand-accent disabled:opacity-40"><FilterX size={14} aria-hidden="true"/>{t('reports_clear')}</button>
+                <button type="button" disabled={!draft.hasFilters} onClick={() => {setEditingBoundary(null); editScope(clearedFilters);}} className="flex min-h-9 items-center gap-1.5 px-2 font-bold transition-colors hover:text-brand-accent disabled:opacity-40"><FilterX size={14} aria-hidden="true"/>{t('reports_clear')}</button>
                 <button type="button" disabled={draft.invalidDates} onClick={() => {applyParams(draftParams); dialog.current?.close();}}
                     className="ms-auto min-h-10 rounded-lg bg-brand-accent px-3 font-bold text-brand-on-accent hover:bg-brand-accent/90 disabled:opacity-40 min-[420px]:ms-0">{t('reports_apply')}</button>
             </footer>
@@ -222,7 +296,14 @@ export function ReportsView() {
                     <td className="px-3 py-3.5">{row.previous_status ? renderStatus(row.previous_status, row, true) : '—'}</td>
                     <td className="px-3 py-3.5">{renderStatus(row.status, row)}{row.previous_status === row.status && <p className="mt-1 text-xs text-brand-text-muted">{t('reports_status_unchanged')}</p>}</td>
                     <td className="whitespace-nowrap px-3 py-3.5 font-mono text-xs"><p>{new Date(row.timestamp).toLocaleDateString(language,{timeZone:'Europe/Warsaw'})}</p><p className="mt-1 text-brand-text-muted">{new Date(row.timestamp).toLocaleTimeString(language,{timeZone:'Europe/Warsaw'})}</p></td>
-                    <td className="min-w-44 max-w-sm px-3 py-3.5">{row.defect && <p className="mb-1.5 text-sm font-bold text-brand-text">{row.defect === 'Other' ? t('op_other_fault_type') : row.defect}</p>}<p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-brand-text-muted">{row.description || '—'}</p></td>
+                    <td className="min-w-44 max-w-sm px-3 py-3.5">{(() => {
+                        const defectLabel = row.defect ? (row.defect === 'Other' ? t('op_other_fault_type') : row.defect) : null;
+                        const description = formatReportDescription(row.description, defectLabel);
+                        return <>
+                            {defectLabel && <p className={description ? 'mb-1 text-sm font-bold text-brand-text' : 'text-sm font-bold text-brand-text'}>{defectLabel}</p>}
+                            {description && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-brand-text-muted">{description}</p>}
+                        </>;
+                    })()}</td>
                     <td className="px-3 py-3.5 text-xs font-semibold text-brand-text-muted">{row.operator}</td>
                 </tr>)}</tbody></table></div>}
             <Pagination

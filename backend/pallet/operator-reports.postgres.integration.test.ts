@@ -42,7 +42,12 @@ vi.mock('encore.dev/api', () => {
 });
 vi.mock('./db', () => {
     function adapter(client: Pool | PoolClient) {
-        const run = (parts: TemplateStringsArray, values: unknown[]) => client.query(parts.map((part, index) => part + (index < values.length ? `$${index + 1}` : '')).join(''), values);
+        const run = (parts: TemplateStringsArray, values: unknown[]) => {
+            const sql = parts.map((part, index) => part + (index < values.length ? `$${index + 1}` : '')).join('');
+            // node-postgres accepts interval parameters, but Encore's SQL transport cannot serialize them.
+            if (/\$\d+\s*::\s*interval\b/i.test(sql)) throw new Error('Unsupported Encore interval parameter');
+            return client.query(sql, values);
+        };
         return {
             queryAll: async (parts: TemplateStringsArray, ...values: unknown[]) => {
                 const result = await run(parts, values);
@@ -735,6 +740,24 @@ suite('operator reports and reporting against isolated PostgreSQL', () => {
         expect((await GetReports({mode: 'history', limit: 1, offset: page.next_offset})).rows[0].id).not.toBe(page.rows[0].id);
         state.auth = operator;
         await expect(GetReports({mode: 'current'})).rejects.toThrow();
+    });
+    it('filters both report modes by Warsaw time and includes the whole ending minute', async () => {
+        await state.pool!.query(`UPDATE pallets SET status_changed_at='2026-03-29T08:30:59.999Z' WHERE pallet_id='PAL-01';
+            INSERT INTO pallet_audit_logs(pallet_id,operator_id,previous_status,new_status,description,timestamp) VALUES
+            ('PAL-01','UR A','Active','Active','Before','2026-03-29T08:29:59.999Z'),
+            ('PAL-01','UR A','Active','Active','First','2026-03-29T08:30:00Z'),
+            ('PAL-01','UR A','Active','Active','Last','2026-03-29T08:30:59.999Z'),
+            ('PAL-01','UR A','Active','Active','After','2026-03-29T08:31:00Z')`);
+        const range = {from: '2026-03-29', to: '2026-03-29', from_time: '10:30', to_time: '10:30'};
+        const history = await GetReports({mode: 'history', ...range});
+        expect(history.rows.map(row => row.timestamp)).toEqual(['2026-03-29T08:30:59.999Z', '2026-03-29T08:30:00.000Z']);
+        expect(history.total_count).toBe(2);
+        const current = await GetReports({mode: 'current', ...range});
+        expect(current.rows.map(row => row.timestamp)).toEqual(['2026-03-29T08:30:59.999Z']);
+        expect(current.total_count).toBe(1);
+        await expect(GetReports({mode: 'current', ...range, to_time: '10:29'})).rejects.toThrow();
+        await expect(GetReports({mode: 'history', ...range, from_time: '24:00'})).rejects.toThrow();
+        await expect(GetReports({mode: 'history', to_time: '10:30'})).rejects.toThrow();
     });
     it('filters report transitions before pagination and keeps deleted pallet history accessible to maintenance', async () => {
         const pallet = {pallet_id: 'PAL-01'};
