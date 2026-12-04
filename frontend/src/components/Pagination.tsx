@@ -1,4 +1,4 @@
-import React from 'react';
+import React, {useId} from 'react';
 import {ChevronLeft, ChevronRight} from 'lucide-react';
 import {useTranslation} from '../i18n/LanguageContext';
 
@@ -24,6 +24,7 @@ export const Pagination: React.FC<PaginationProps> = ({
     className = '',
 }) => {
     const {t} = useTranslation();
+    const pageSizeId = useId();
 
     if (!onPageSizeChange && totalPages <= 1) return null;
 
@@ -68,7 +69,7 @@ export const Pagination: React.FC<PaginationProps> = ({
                 <span>{totalItems === 0 ? t('pagination_empty') : totalItems !== undefined && fromItem !== null && toItem !== null
                     ? t('pagination_showing_range', {from: fromItem, to: toItem, total: totalItems})
                     : `${t('pagination_page')} ${currentPage} ${t('pagination_of')} ${totalPages}`}</span>
-                {onPageSizeChange && <select aria-label={t('rows_per_page')} title={t('rows_per_page')}
+                {onPageSizeChange && <select id={pageSizeId} name="pageSize" aria-label={t('rows_per_page')} title={t('rows_per_page')}
                     value={pageSize} onChange={event => onPageSizeChange(Number(event.target.value))}
                     className="h-9 w-24 rounded-lg border border-brand-border bg-brand-bg ps-2.5 text-brand-text">
                     {pageSizes.map(size => <option key={size} value={size}>{size}</option>)}

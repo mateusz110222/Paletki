@@ -898,14 +898,11 @@ details[open] > .ui-disclosure-panel,
   }
 }
 
-html { scrollbar-gutter: stable; }
-
 html[data-modal-open],
 html[data-modal-open] body,
 html:has(dialog:modal),
 html:has(dialog:modal) body {
   overflow: hidden;
-  scrollbar-gutter: auto;
 }
 
 html[data-modal-open]::-webkit-scrollbar,

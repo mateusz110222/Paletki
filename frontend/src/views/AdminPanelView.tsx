@@ -338,7 +338,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                                         ['project', 'col_project'], ['model', 'col_model'], ['fis', 'col_fis'], ['nests', 'col_nests'], ['current_cycles', 'col_cycles'], ['status', 'col_status'], ['created_by', 'col_operator'], ['created_at', 'col_created_at'],
                                     ] as const).map(([key, label]) => (
                                         <label key={key} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs font-medium text-brand-text hover:bg-brand-surface-high">
-                                            <input type="checkbox" className="size-4 accent-brand-accent" checked={!hiddenColumns.includes(key)} onChange={() => toggleColumn(key)}/>
+                                            <input type="checkbox" name={`column-${key}`} className="size-4 accent-brand-accent" checked={!hiddenColumns.includes(key)} onChange={() => toggleColumn(key)}/>
                                             <span>{t(label)}</span>
                                         </label>
                                     ))}
@@ -361,7 +361,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                 <div ref={tableScrollRef} className="admin-table-scroll relative max-h-[65dvh] overflow-auto">
                     <table className="w-full border-collapse">
                         <thead>
-                        <tr className="text-left"><th className="px-3 py-3"><input type="checkbox" aria-label={language === 'pl' ? 'Zaznacz bieżącą stronę' : 'Select current page'} checked={allPageSelected} disabled={!pageIds.length} ref={node => {if(node) node.indeterminate = !allPageSelected && pageIds.some(id => selectedIds.includes(id));}} onChange={togglePage}/></th>
+                        <tr className="text-left"><th className="px-3 py-3"><input type="checkbox" name="select-page" aria-label={language === 'pl' ? 'Zaznacz bieżącą stronę' : 'Select current page'} checked={allPageSelected} disabled={!pageIds.length} ref={node => {if(node) node.indeterminate = !allPageSelected && pageIds.some(id => selectedIds.includes(id));}} onChange={togglePage}/></th>
                             <th aria-sort={data.sort.key === 'pallet_id' ? (data.sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'} className="px-3 py-3 text-xs uppercase font-bold tracking-wider text-brand-text-muted"><button type="button" onClick={() => sortBy('pallet_id')} className="flex items-center gap-1.5 whitespace-nowrap">{t('col_pallet_id')}<span aria-hidden="true">{data.sort.key === 'pallet_id' ? (data.sort.direction === 'asc' ? '↑' : '↓') : '↕'}</span></button></th>
                             <th hidden={hiddenColumns.includes('project')} aria-sort={data.sort.key === 'project' ? (data.sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'} className="px-3 py-3 text-xs uppercase font-bold tracking-wider text-brand-text-muted"><button type="button" onClick={() => sortBy('project')} className="flex items-center gap-1.5 whitespace-nowrap">{t('col_project')}<span aria-hidden="true">{data.sort.key === 'project' ? (data.sort.direction === 'asc' ? '↑' : '↓') : '↕'}</span></button></th>
                             <th hidden={hiddenColumns.includes('model')} aria-sort={data.sort.key === 'model' ? (data.sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'} className="px-3 py-3 text-xs uppercase font-bold tracking-wider text-brand-text-muted"><button type="button" onClick={() => sortBy('model')} className="flex items-center gap-1.5 whitespace-nowrap">{t('col_model')}<span aria-hidden="true">{data.sort.key === 'model' ? (data.sort.direction === 'asc' ? '↑' : '↓') : '↕'}</span></button></th>
@@ -413,7 +413,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                                 const isLimitExceeded = currC >= maxC;
 
                                 return (
-                                    <tr key={p.pallet_id} className="hover:bg-brand-surface-high/30 transition-colors"><td className="px-3 py-3"><input type="checkbox" aria-label={`${language === 'pl' ? 'Zaznacz' : 'Select'} ${p.pallet_id}`} checked={selectedIds.includes(p.pallet_id)} onChange={() => toggleSelected(p.pallet_id)}/></td>
+                                    <tr key={p.pallet_id} className="hover:bg-brand-surface-high/30 transition-colors"><td className="px-3 py-3"><input type="checkbox" name="select-pallet" aria-label={`${language === 'pl' ? 'Zaznacz' : 'Select'} ${p.pallet_id}`} checked={selectedIds.includes(p.pallet_id)} onChange={() => toggleSelected(p.pallet_id)}/></td>
                                         <td className="px-3 py-3 font-mono text-xs font-semibold whitespace-nowrap">
                                             <button
                                                 type="button"
