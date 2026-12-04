@@ -36,11 +36,8 @@ export function WashingScannerView() {
         if (!confirmOpen) return;
         dialog.current?.showModal();
         dialog.current?.querySelector('textarea')?.focus();
-        const previousOverflow = document.body.style.overflow;
-        document.body.style.overflow = 'hidden';
         return () => {
             dialog.current?.close();
-            document.body.style.overflow = previousOverflow;
             (confirmButton.current ?? input.current)?.focus();
         };
     }, [confirmOpen]);

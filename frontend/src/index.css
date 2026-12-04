@@ -645,22 +645,8 @@ dialog.mobile-drawer {
   transition-behavior: allow-discrete;
 }
 
-dialog.mobile-drawer::backdrop {
-  background-color: rgb(0 0 0 / 0);
-  backdrop-filter: blur(0px);
-  transition-property: background-color, backdrop-filter, display, overlay;
-  transition-duration: 240ms;
-  transition-timing-function: ease-out;
-  transition-behavior: allow-discrete;
-}
-
 dialog.mobile-drawer[open]:where(:not([data-closing])) {
   opacity: 1;
-}
-
-dialog.mobile-drawer[open]:where(:not([data-closing]))::backdrop {
-  background-color: rgb(0 0 0 / 0.65);
-  backdrop-filter: blur(4px);
 }
 
 dialog.ui-dialog {
@@ -671,10 +657,11 @@ dialog.ui-dialog {
   transition-behavior: allow-discrete;
 }
 
-dialog.ui-dialog::backdrop {
-  background-color: rgb(0 0 0 / 0);
-  transition-property: background-color, display, overlay;
-  transition-duration: 200ms;
+dialog:is(.mobile-drawer, .ui-dialog)::backdrop {
+  background-color: transparent;
+  backdrop-filter: blur(0);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 220ms;
   transition-timing-function: ease-out;
   transition-behavior: allow-discrete;
 }
@@ -683,8 +670,10 @@ dialog.ui-dialog[open]:where(:not([data-closing])) {
   opacity: 1;
 }
 
-dialog.ui-dialog[open]:where(:not([data-closing]))::backdrop {
+.modal-overlay,
+dialog:is(.mobile-drawer, .ui-dialog)[open]:where(:not([data-closing]))::backdrop {
   background-color: rgb(0 0 0 / 0.65);
+  backdrop-filter: blur(4px);
 }
 
 [popover].ui-popover {
@@ -730,17 +719,13 @@ dialog.ui-dialog[open]:where(:not([data-closing]))::backdrop {
     opacity: 0;
   }
 
-  dialog.mobile-drawer[open]:where(:not([data-closing]))::backdrop {
-    background-color: rgb(0 0 0 / 0);
-    backdrop-filter: blur(0px);
-  }
-
   dialog.ui-dialog[open]:where(:not([data-closing])) {
     opacity: 0;
   }
 
-  dialog.ui-dialog[open]:where(:not([data-closing]))::backdrop {
-    background-color: rgb(0 0 0 / 0);
+  dialog:is(.mobile-drawer, .ui-dialog)[open]:where(:not([data-closing]))::backdrop {
+    background-color: transparent;
+    backdrop-filter: blur(0);
   }
 
   [popover].ui-popover:popover-open:where(:not([data-closing])) {
@@ -916,7 +901,9 @@ details[open] > .ui-disclosure-panel,
 html { scrollbar-gutter: stable; }
 
 html[data-modal-open],
-html[data-modal-open] body {
+html[data-modal-open] body,
+html:has(dialog:modal),
+html:has(dialog:modal) body {
   overflow: hidden;
   scrollbar-gutter: auto;
 }

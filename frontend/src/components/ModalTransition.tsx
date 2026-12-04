@@ -50,14 +50,12 @@ interface ModalTransitionProps {
     children: ReactNode;
     onBackdropClick: () => void;
     className?: string;
-    backdropClassName?: string;
 }
 
 export function ModalTransition({
     children,
     onBackdropClick,
     className = '',
-    backdropClassName = 'bg-brand-bg/80 backdrop-blur-sm',
 }: ModalTransitionProps) {
     const {isExiting, onExitComplete} = use(ModalPresenceContext);
     const alignClass = /\bitems-(start|end|baseline|stretch)\b/.test(className) ? '' : 'items-center';
@@ -148,7 +146,7 @@ export function ModalTransition({
             }}
         >
             <div
-                className={`fixed inset-0 ${backdropClassName}`}
+                className="fixed inset-0"
                 onClick={onBackdropClick}
                 aria-hidden="true"
             />

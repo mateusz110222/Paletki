@@ -1,17 +1,21 @@
 import {useEffect, useId, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {Link, useLocation, useSearchParams} from 'react-router';
-import {Download, FileSpreadsheet, RefreshCw, CalendarClock, ArrowRight, FilterX, Search, SlidersHorizontal, X} from 'lucide-react';
+import {Download, FileSpreadsheet, RefreshCw, ArrowRight, FilterX, Search, SlidersHorizontal, X} from 'lucide-react';
 import {PALLET_STATUSES, type PalletStatus} from '@backend/shared/types';
 import type {ReportRow} from '@backend/shared/types';
 import {useAuth} from '../auth/AuthContext';
 import {useTranslation, type TranslationKey} from '../i18n/LanguageContext';
 import {PalletStatusSpan} from '../components/PalletStatusSpan';
-import {SelectField} from '../components/FormFields';
+import {InputField, SelectField} from '../components/FormFields';
 import {Pagination} from '../components/Pagination';
 import {getErrorMessage} from '../lib/errors';
 import {ReportDateRange} from '../components/ReportDateRange';
 import {SavedReportFilters} from '../components/SavedReportFilters';
+import {
+    clearedReportFilters, editReportBoundary, palletStatus, readReportScope,
+    reportDatePresets, saveReportScope, updateReportScope, warsawDate,
+} from '../lib/reportScope';
 
 const presets: {label: TranslationKey; previous?: PalletStatus; status?: PalletStatus; changesOnly?: boolean; washedOnly?: boolean}[] = [
     {label: 'reports_preset_all'},
@@ -26,9 +30,24 @@ const presets: {label: TranslationKey; previous?: PalletStatus; status?: PalletS
 
 const defaultPageSize = 50;
 const allowedPageSizes = [25, 50, 100, 200] as const;
-const palletStatus = (value: string | null) => PALLET_STATUSES.find(status => status === value);
-const clearedFilters = {from: '', to: '', from_time: '', to_time: '', pallet_id: '', previous: '', status: '', changes: '', washed: ''};
 const statusFieldClass = 'flex min-w-0 flex-col gap-1.5 min-[360px]:max-[419px]:col-span-2';
+const datePresetLabels: Record<typeof reportDatePresets[number], TranslationKey> = {
+    today: 'reports_today',
+    yesterday: 'reports_date_yesterday',
+    last_7_days: 'reports_date_last_7_days',
+    this_week: 'reports_date_this_week',
+    previous_week: 'reports_date_previous_week',
+    this_month: 'reports_date_this_month',
+};
+const datePresetOptions = reportDatePresets.filter(preset => preset !== 'last_7_days');
+const presetButtonClass = 'min-h-10 rounded-lg border px-3 text-xs font-bold transition-colors disabled:opacity-50';
+const presetButtonTone = (selected: boolean) => selected
+    ? 'border-brand-accent bg-brand-accent/10 text-brand-accent'
+    : 'border-brand-border bg-brand-bg text-brand-text-muted hover:border-brand-accent/50 hover:text-brand-text';
+const dateLabel = (date: string, language: string) => new Date(`${date}T00:00:00Z`)
+    .toLocaleDateString(language, {dateStyle: 'medium', timeZone: 'UTC'});
+// Normalize only the picker search, including Polish Ł.
+const searchName = (name: string) => name.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('ł', 'l');
 
 function formatReportDescription(description: string, defectLabel: string | null): string | null {
     const trimmed = description.trim();
@@ -48,31 +67,6 @@ function formatReportDescription(description: string, defectLabel: string | null
     return description;
 }
 
-function readScope(params: URLSearchParams) {
-    const from = params.get('from') || '';
-    const to = params.get('to') || '';
-    const fromTime = params.get('from_time') || '';
-    const toTime = params.get('to_time') || '';
-    const palletId = params.get('pallet_id') || '';
-    const previous = palletStatus(params.get('previous'));
-    const status = palletStatus(params.get('status'));
-    const changesOnly = params.get('changes') === '1';
-    const washedOnly = params.get('washed') === '1';
-    const invalidDates = Boolean(from && to && `${from}T${fromTime || '00:00'}` > `${to}T${toTime || '23:59'}`);
-    return {from, to, fromTime, toTime, palletId, previous, status, changesOnly, washedOnly,
-        hasFilters: Boolean(from || to || fromTime || toTime || palletId || previous || status || changesOnly || washedOnly), invalidDates};
-}
-
-function updateScope(params: URLSearchParams, values: Record<string, string | undefined>) {
-    const next = new URLSearchParams(params);
-    next.delete('offset');
-    for (const [key, value] of Object.entries(values)) {
-        if (value) next.set(key, value);
-        else next.delete(key);
-    }
-    return next;
-}
-
 export function ReportsView() {
     const {apiClient, user} = useAuth();
     const {t, language} = useTranslation();
@@ -80,13 +74,18 @@ export function ReportsView() {
     const [params, setParams] = useSearchParams();
     const palletSearchId = useId();
     const dialog = useRef<HTMLDialogElement>(null);
+    const [filtersOpen, setFiltersOpen] = useState(false);
+    const [reportDay, setReportDay] = useState(() => warsawDate());
+    const [draftDay, setDraftDay] = useState(reportDay);
+    const [authorSearch, setAuthorSearch] = useState('');
     const [editingBoundary, setEditingBoundary] = useState<'from' | 'to' | null>(null);
     const [draftParams, setDraftParams] = useState(() => new URLSearchParams());
     const requestedLimit = Number(params.get('limit'));
     const pageSize = (allowedPageSizes as readonly number[]).includes(requestedLimit) ? requestedLimit : defaultPageSize;
-    const {from, to, fromTime, toTime, palletId, previous, status, changesOnly, washedOnly, hasFilters, invalidDates} = readScope(params);
+    const {datePreset, from, to, fromTime, toTime, authors, palletId, previous, status, changesOnly, washedOnly, hasFilters, invalidDates}
+        = readReportScope(params, reportDay);
     const [palletSearch, setPalletSearch] = useState(palletId);
-    const draft = readScope(draftParams);
+    const draft = readReportScope(draftParams, draftDay);
     const requestedOffset = Number(params.get('offset'));
     const offset = Number.isSafeInteger(requestedOffset) && requestedOffset > 0 && requestedOffset % pageSize === 0 ? requestedOffset : 0;
     const currentPage = Math.floor(offset / pageSize) + 1;
@@ -94,7 +93,18 @@ export function ReportsView() {
     const [exportError, setExportError] = useState('');
     const filters = {mode: 'history' as const, from: from || undefined, to: to || undefined,
         from_time: fromTime || undefined, to_time: toTime || undefined, pallet_id: palletId || undefined,
-        previous_status: previous, statuses: status, changes_only: changesOnly || undefined, washed_only: washedOnly || undefined, acceptLanguage: language};
+        author: authors.length ? authors : undefined, previous_status: previous, statuses: status,
+        changes_only: changesOnly || undefined, washed_only: washedOnly || undefined, acceptLanguage: language};
+    const ownName = user?.FullName;
+    const authorQuery = useQuery({queryKey: ['report-authors'], enabled: filtersOpen,
+        queryFn: () => apiClient.pallet.GetReportAuthors()});
+    const nameSearch = searchName(authorSearch.trim());
+    const shownAuthors = [...new Set([...(authorQuery.data?.authors ?? []), ...draft.authors])]
+        .filter(name => searchName(name).includes(nameSearch)).sort((a, b) => a.localeCompare(b, language));
+    const onlyMine = authors.length === 1 && authors[0] === ownName;
+    const authorSummary = onlyMine ? t('reports_only_mine')
+        : authors.length === 1 ? authors[0]
+            : t('reports_author_summary', {count: authors.length});
 
     useEffect(() => {
         setPalletSearch(palletId);
@@ -105,7 +115,7 @@ export function ReportsView() {
         if (trimmed === palletId) return;
         const timer = window.setTimeout(() => {
             setExportError('');
-            setParams(current => updateScope(current, {pallet_id: trimmed || undefined}), {replace: true});
+            setParams(current => updateReportScope(current, {pallet_id: trimmed || undefined}), {replace: true});
         }, 250);
         return () => window.clearTimeout(timer);
     }, [palletSearch, palletId, setParams]);
@@ -128,10 +138,38 @@ export function ReportsView() {
         setParams(next, {replace: true});
     }
     function updateParams(values: Record<string, string | undefined>) {
-        applyParams(updateScope(params, values));
+        applyParams(updateReportScope(params, values));
     }
-    function editScope(values: Record<string, string | undefined>) {
-        setDraftParams(current => updateScope(current, values));
+    function editScope(values: Record<string, string | string[] | undefined>) {
+        setDraftParams(current => updateReportScope(current, values));
+    }
+    function openFilters() {
+        setDraftDay(warsawDate());
+        setDraftParams(updateReportScope(params, {}));
+        setEditingBoundary(null);
+        setAuthorSearch('');
+        setFiltersOpen(true);
+        dialog.current?.showModal();
+    }
+    function applyDraft() {
+        const today = warsawDate();
+        setDraftDay(today);
+        if (readReportScope(draftParams, today).invalidDates) return;
+        setReportDay(today);
+        applyParams(updateReportScope(draftParams, {}));
+        dialog.current?.close();
+    }
+    function refreshReport() {
+        const today = warsawDate();
+        if (datePreset && today !== reportDay) {
+            setReportDay(today);
+            const refreshed = readReportScope(params, today);
+            if (from !== refreshed.from || to !== refreshed.to) {
+                updateParams({offset: undefined});
+                return;
+            }
+        }
+        if (!invalidDates) void query.refetch();
     }
     async function exportReport() {
         if (exporting || invalidDates) return;
@@ -171,16 +209,7 @@ export function ReportsView() {
         } catch (e) {setExportError(getErrorMessage(e, t('reports_error')));}
         finally {setExporting(false);}
     }
-    const savedQuery = new URLSearchParams();
-    if (draft.from) savedQuery.set('from', draft.from);
-    if (draft.to) savedQuery.set('to', draft.to);
-    if (draft.fromTime) savedQuery.set('from_time', draft.fromTime);
-    if (draft.toTime) savedQuery.set('to_time', draft.toTime);
-    if (draft.palletId) savedQuery.set('pallet_id', draft.palletId);
-    if (draft.previous) savedQuery.set('previous', draft.previous);
-    if (draft.status) savedQuery.set('status', draft.status);
-    if (draft.changesOnly) savedQuery.set('changes', '1');
-    if (draft.washedOnly) savedQuery.set('washed', '1');
+    const savedQuery = saveReportScope(draft);
     const renderStatus = (value: string, row: ReportRow, before = false) => {
         const knownStatus = palletStatus(value);
         const blockReason = before && row.previous_block_reason !== undefined ? row.previous_block_reason : row.block_reason;
@@ -191,7 +220,7 @@ export function ReportsView() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-border bg-brand-surface px-3 py-2.5 sm:px-5">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
                 <button type="button" aria-haspopup="dialog" disabled={exporting}
-                    onClick={() => {setDraftParams(updateScope(params, {})); setEditingBoundary(null); dialog.current?.showModal();}}
+                    onClick={openFilters}
                     className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 text-sm font-bold disabled:opacity-40 ${hasFilters ? 'border-brand-accent bg-brand-accent/10 text-brand-accent' : 'border-brand-border hover:bg-brand-surface-high'}`}>
                     <SlidersHorizontal size={16} aria-hidden="true"/>{t('reports_filters')}
                 </button>
@@ -224,7 +253,7 @@ export function ReportsView() {
             </div>
             <button type="button" disabled={exporting || invalidDates || query.isPending || query.isError || !query.data?.rows.length} onClick={() => void exportReport()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-accent px-5 text-xs font-black text-brand-on-accent transition-colors hover:bg-brand-accent/90 disabled:opacity-40"><Download size={17}/>{t(exporting ? 'reports_exporting' : 'reports_export')}</button>
         </div>
-        <dialog ref={dialog} aria-labelledby="report-scope-title" onClose={() => setEditingBoundary(null)}
+        <dialog ref={dialog} aria-labelledby="report-scope-title" onClose={() => {setEditingBoundary(null); setFiltersOpen(false);}}
             className="ui-dialog fixed inset-0 m-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-2xl flex-col overflow-hidden rounded-2xl border border-brand-border bg-brand-surface p-0 text-brand-text shadow-2xl open:flex">
             <header className="flex shrink-0 items-center justify-between gap-3 border-b border-brand-border bg-brand-surface-high/25 px-4 py-2.5 sm:px-5">
                 <h2 id="report-scope-title" className="flex items-center gap-2 text-base font-bold"><SlidersHorizontal size={17} aria-hidden="true"/>{t('reports_filters')}</h2>
@@ -234,9 +263,54 @@ export function ReportsView() {
                 </button>
             </header>
             <div className="min-h-0 space-y-5 overflow-y-auto p-4 sm:p-5">
+                <fieldset disabled={exporting} className="min-w-0">
+                    <legend className="mb-2 text-xs font-bold uppercase tracking-wider text-brand-text-muted">{t('reports_date_presets')}</legend>
+                    <div className="flex flex-wrap gap-2">
+                        {datePresetOptions.map(preset => <button key={preset} type="button" aria-pressed={draft.datePreset === preset}
+                            onClick={() => {
+                                setEditingBoundary(null);
+                                setDraftDay(warsawDate());
+                                editScope({date_preset: preset, from: undefined, to: undefined, from_time: undefined, to_time: undefined});
+                            }}
+                            className={`${presetButtonClass} ${presetButtonTone(draft.datePreset === preset)}`}>
+                            {t(datePresetLabels[preset])}
+                        </button>)}
+                    </div>
+                </fieldset>
                 <ReportDateRange from={{date: draft.from, time: draft.fromTime}} to={{date: draft.to, time: draft.toTime}}
                     active={editingBoundary} onActiveChange={setEditingBoundary}
-                    onChange={(boundary, {date, time}) => editScope({[boundary]: date, [`${boundary}_time`]: time})}/>
+                    onChange={(boundary, {date, time}) => setDraftParams(current => editReportBoundary(current, draftDay, boundary, date, time))}/>
+                <fieldset disabled={exporting} className="min-w-0 space-y-2">
+                    <legend className="mb-2 text-xs font-bold uppercase tracking-wider text-brand-text-muted">{t('reports_operator')}</legend>
+                    <div className="flex flex-wrap gap-2">
+                        {ownName && <button type="button" aria-pressed={draft.authors.length === 1 && draft.authors[0] === ownName}
+                            onClick={() => {setAuthorSearch(''); editScope({author: [ownName]});}}
+                            className={`${presetButtonClass} ${presetButtonTone(draft.authors.length === 1 && draft.authors[0] === ownName)}`}>
+                            {t('reports_only_mine')}
+                        </button>}
+                        <button type="button" aria-pressed={draft.authors.length === 0}
+                            onClick={() => {setAuthorSearch(''); editScope({author: undefined});}}
+                            className={`${presetButtonClass} ${presetButtonTone(draft.authors.length === 0)}`}>
+                            {t('reports_all_authors')}
+                        </button>
+                    </div>
+                    <InputField type="search" label={t('reports_search_author')} labelClassName="sr-only"
+                        placeholder={t('reports_search_author')} autoComplete="off" value={authorSearch} onChange={event => setAuthorSearch(event.target.value)}/>
+                    {authorQuery.isPending && filtersOpen && <p role="status" className="text-xs text-brand-text-muted">{t('features_loading')}</p>}
+                    {authorQuery.isError && <p role="alert" className="text-xs text-red-300">{t('reports_authors_error')}</p>}
+                    {authorQuery.isSuccess && shownAuthors.length === 0 && <p role="status" className="text-xs text-brand-text-muted">{t('reports_no_authors')}</p>}
+                    {shownAuthors.length > 0 && <ul className="grid max-h-36 overflow-y-auto rounded-lg border border-brand-border bg-brand-bg p-1 sm:grid-cols-2">
+                        {shownAuthors.map(name => <li key={name}>
+                            <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-brand-surface-high">
+                                <input type="checkbox" className="size-4 shrink-0 accent-brand-accent" checked={draft.authors.includes(name)}
+                                    onChange={event => editScope({author: event.target.checked
+                                        ? [...draft.authors, name]
+                                        : draft.authors.filter(author => author !== name)})}/>
+                                <span className="min-w-0 break-words">{name}</span>
+                            </label>
+                        </li>)}
+                    </ul>}
+                </fieldset>
                 <fieldset disabled={exporting} className="min-w-0">
                     <legend className="mb-2 text-xs font-bold uppercase tracking-wider text-brand-text-muted">{t('reports_presets')}</legend>
                     <div className="flex flex-wrap gap-2">
@@ -246,7 +320,7 @@ export function ReportsView() {
                                 && Boolean(preset.washedOnly) === draft.washedOnly;
                             return <button key={preset.label} type="button" aria-pressed={selected}
                                 onClick={() => editScope({previous: preset.previous, status: preset.status, changes: preset.changesOnly ? '1' : undefined, washed: preset.washedOnly ? '1' : undefined})}
-                                className={`min-h-10 rounded-lg border px-3 text-xs font-bold transition-colors disabled:opacity-50 ${selected ? 'border-brand-accent bg-brand-accent/10 text-brand-accent' : 'border-brand-border bg-brand-bg text-brand-text-muted hover:border-brand-accent/50 hover:text-brand-text'}`}>
+                                className={`${presetButtonClass} ${presetButtonTone(selected)}`}>
                                 {t(preset.label)}
                             </button>;
                         })}
@@ -265,23 +339,36 @@ export function ReportsView() {
                 {draft.invalidDates && <p role="alert" className="text-sm font-semibold text-red-400">{t('reports_invalid_dates')}</p>}
                 {user && <SavedReportFilters key={user.username} username={user.username}
                     query={draft.invalidDates ? '' : savedQuery.toString()} disabled={exporting}
-                    onApply={query => {setEditingBoundary(null); setDraftParams(updateScope(new URLSearchParams(query), {}));}}/>}
+                    onApply={query => {
+                        setEditingBoundary(null);
+                        setDraftDay(warsawDate());
+                        setAuthorSearch('');
+                        setDraftParams(updateReportScope(new URLSearchParams(query), {}));
+                    }}/>}
             </div>
-            <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-brand-border bg-brand-surface px-4 py-2.5 text-xs text-brand-text-muted sm:px-5">
-                <span className="mr-auto inline-flex w-full items-center gap-2 min-[420px]:w-auto"><CalendarClock size={14} aria-hidden="true"/>Europe/Warsaw</span>
-                <button type="button" disabled={!draft.hasFilters} onClick={() => {setEditingBoundary(null); editScope(clearedFilters);}} className="flex min-h-9 items-center gap-1.5 px-2 font-bold transition-colors hover:text-brand-accent disabled:opacity-40"><FilterX size={14} aria-hidden="true"/>{t('reports_clear')}</button>
-                <button type="button" disabled={draft.invalidDates} onClick={() => {applyParams(draftParams); dialog.current?.close();}}
-                    className="ms-auto min-h-10 rounded-lg bg-brand-accent px-3 font-bold text-brand-on-accent hover:bg-brand-accent/90 disabled:opacity-40 min-[420px]:ms-0">{t('reports_apply')}</button>
+            <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-brand-border bg-brand-surface px-4 py-2.5 text-xs text-brand-text-muted sm:px-5">
+                <button type="button" disabled={!draft.hasFilters} onClick={() => {setEditingBoundary(null); setAuthorSearch(''); editScope(clearedReportFilters);}} className="flex min-h-9 items-center gap-1.5 px-2 font-bold transition-colors hover:text-brand-accent disabled:opacity-40"><FilterX size={14} aria-hidden="true"/>{t('reports_clear')}</button>
+                <button type="button" disabled={draft.invalidDates} onClick={applyDraft}
+                    className="min-h-10 rounded-lg bg-brand-accent px-3 font-bold text-brand-on-accent hover:bg-brand-accent/90 disabled:opacity-40">{t('reports_apply')}</button>
             </footer>
         </dialog>
         {(invalidDates || query.isError || exportError) && <p role="alert" className="rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-sm text-red-300">{invalidDates ? t('reports_invalid_dates') : exportError || getErrorMessage(query.error, t('reports_error'))}</p>}
         <section className="min-w-0 overflow-hidden rounded-2xl border border-brand-border bg-brand-surface">
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-border px-5 py-4">
-                <div><h2 className="text-sm font-black text-brand-text">{t('reports_results')}</h2><p className="mt-1 text-xs text-brand-text-muted">{t('reports_metadata')}</p></div>
-                <button type="button" disabled={query.isFetching || exporting || invalidDates} aria-label={t('reports_refresh')} onClick={() => void query.refetch()} className="rounded-lg border border-brand-border p-2 text-brand-text-muted transition-colors hover:border-brand-accent/40 hover:text-brand-accent disabled:opacity-40"><RefreshCw size={15} className={query.isFetching ? 'animate-spin' : ''}/></button>
+                <div className="min-w-0">
+                    <h2 className="text-sm font-black text-brand-text">{t('reports_results')}</h2>
+                    <p className="mt-1 text-xs text-brand-text-muted">{t('reports_metadata')}</p>
+                    {(datePreset || authors.length > 0) && <ul className="mt-2 flex flex-wrap gap-2 text-xs text-brand-text">
+                        {datePreset && <li className="rounded-md bg-brand-bg px-2 py-1">
+                            {t(datePresetLabels[datePreset])} · {dateLabel(from, language)}{from !== to && ` – ${dateLabel(to, language)}`}
+                        </li>}
+                        {authors.length > 0 && <li className="min-w-0 break-words rounded-md bg-brand-bg px-2 py-1" title={authors.join(', ')}>{authorSummary}</li>}
+                    </ul>}
+                </div>
+                <button type="button" disabled={query.isFetching || exporting || (invalidDates && !datePreset)} aria-label={t('reports_refresh')} onClick={refreshReport} className="rounded-lg border border-brand-border p-2 text-brand-text-muted transition-colors hover:border-brand-accent/40 hover:text-brand-accent disabled:opacity-40"><RefreshCw size={15} className={query.isFetching ? 'animate-spin' : ''}/></button>
             </header>
             {query.isPending && !invalidDates && <div role="status" className="space-y-3 p-6"><p className="text-xs text-brand-text-muted">{t('features_loading')}</p>{[1,2,3].map(row => <div key={row} className="h-12 animate-pulse rounded-lg bg-brand-surface-high/50"/>)}</div>}
-            {!invalidDates && !query.isPending && !query.isError && query.data?.rows.length === 0 && <div className="px-6 py-16 text-center"><FileSpreadsheet size={30} className="mx-auto text-brand-text-muted"/><p className="mt-4 text-sm font-semibold text-brand-text-muted">{t('reports_empty')}</p>{hasFilters && <button type="button" onClick={() => updateParams(clearedFilters)} className="mt-3 text-xs font-bold text-brand-accent">{t('reports_clear')}</button>}</div>}
+            {!invalidDates && !query.isPending && !query.isError && query.data?.rows.length === 0 && <div className="px-6 py-16 text-center"><FileSpreadsheet size={30} className="mx-auto text-brand-text-muted"/><p className="mt-4 text-sm font-semibold text-brand-text-muted">{t('reports_empty')}</p>{hasFilters && <button type="button" onClick={() => updateParams(clearedReportFilters)} className="mt-3 text-xs font-bold text-brand-accent">{t('reports_clear')}</button>}</div>}
             {!invalidDates && Boolean(query.data?.rows.length) && <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs"><thead className="border-b border-brand-border bg-brand-bg/40 text-xs uppercase tracking-wider text-brand-text-muted"><tr>{[t('col_pallet_id'),t('col_project')+' / '+t('col_model'),t('label_machine'),t('reports_previous'),t('reports_next_status'),t('reports_date'),t('report_description'),t('reports_operator')].map(header => <th key={header} scope="col" className="whitespace-nowrap px-3 py-3 font-bold">{header}</th>)}</tr></thead>
                 <tbody className="divide-y divide-brand-border/60">{query.data?.rows.map(row => <tr key={row.id} className="align-top transition-colors hover:bg-brand-surface-high/25">
                     <td className="whitespace-nowrap px-3 py-3.5 font-mono text-sm font-black">

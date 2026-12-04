@@ -2,6 +2,7 @@ import {useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties,
 import {CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock, X} from 'lucide-react';
 import {useTranslation, type TranslationKey} from '../i18n/LanguageContext';
 import {SelectField} from './FormFields';
+import {warsawDate} from '../lib/reportScope';
 
 type Boundary = 'from' | 'to';
 type DateTime = {date: string; time: string};
@@ -63,7 +64,7 @@ export function ReportDateRange({from, to, active, onActiveChange, onChange}: {
 }) {
     const {t, language} = useTranslation();
     const id = useId();
-    const today = new Date().toLocaleDateString('sv-SE', {timeZone: 'Europe/Warsaw'});
+    const today = warsawDate();
     const [cursor, setCursor] = useState(today);
     const [panelStyle, setPanelStyle] = useState<CSSProperties>({});
     const rootRef = useRef<HTMLDivElement>(null);

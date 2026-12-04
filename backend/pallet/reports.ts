@@ -17,6 +17,7 @@ interface ReportParams {
     from?: Query<string>; to?: Query<string>; statuses?: Query<string>;
     from_time?: Query<string>; to_time?: Query<string>;
     pallet_id?: Query<string>;
+    author?: Query<string[]>;
     previous_status?: Query<string>; changes_only?: Query<boolean>; washed_only?: Query<boolean>;
     limit?: Query<number>; offset?: Query<number>;
     before_timestamp?: Query<string>; before_id?: Query<number>;
@@ -32,6 +33,16 @@ export function validReportDate(value: string): boolean {
 
 const reportTimePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
+export const GetReportAuthors = api({method: "GET", path: "/pallets/reports/authors", expose: true, auth: true},
+    async (): Promise<{authors: string[]}> => {
+        requireMaintenanceUser();
+        const rows = await db.queryAll<{operator_id: string}>`SELECT DISTINCT a.operator_id
+            FROM pallet_audit_logs a JOIN pallet_details p ON p.pallet_id = a.pallet_id
+            WHERE BTRIM(a.operator_id) <> ''
+            ORDER BY a.operator_id`;
+        return {authors: rows.map(row => row.operator_id)};
+    });
+
 export const GetReports = api({method: "GET", path: "/pallets/reports", expose: true, auth: true},
     async (params: ReportParams): Promise<{rows: ReportRow[]; total_count?: number; next_offset?: number; next_before_timestamp?: string; next_before_id?: number}> => {
         requireMaintenanceUser();
@@ -43,6 +54,12 @@ export const GetReports = api({method: "GET", path: "/pallets/reports", expose: 
         const end = to && `${to}T${toTime ?? '00:00'}`;
         const statuses = params.statuses?.split(",").filter(Boolean) ?? [];
         const palletId = params.pallet_id?.trim() || null;
+        const authors = params.author ?? [];
+        if (authors.some(author => !author.trim() || Array.from(author).length > 256 || author.includes("\0"))
+            || (authors.length && params.mode === "current")) {
+            throw APIError.invalidArgument(t("report_authors_invalid", params.acceptLanguage));
+        }
+        const authorFilter = authors.length ? JSON.stringify(authors) : null;
         const previousStatus = params.previous_status || null;
         const changesOnly = params.changes_only ?? false;
         const washedOnly = params.washed_only ?? false;
@@ -114,6 +131,7 @@ export const GetReports = api({method: "GET", path: "/pallets/reports", expose: 
                     ((${end}::text::timestamp + ${endDays}::int * INTERVAL '1 day') AT TIME ZONE 'Europe/Warsaw')
                     + ${endMinutes}::int * INTERVAL '1 minute'))
                   AND (${palletId}::text IS NULL OR strpos(lower(a.pallet_id), lower(${palletId})) > 0)
+                  AND (${authorFilter}::text IS NULL OR a.operator_id IN (SELECT jsonb_array_elements_text(${authorFilter}::jsonb)))
                   AND (${statusFilter} = '' OR a.new_status = ANY(string_to_array(${statusFilter}, ',')))
                   AND (${previousStatus}::text IS NULL OR a.previous_status = ${previousStatus})
                   AND (NOT ${changesOnly}::boolean OR (
@@ -155,6 +173,7 @@ export const GetReports = api({method: "GET", path: "/pallets/reports", expose: 
                     ((${end}::text::timestamp + ${endDays}::int * INTERVAL '1 day') AT TIME ZONE 'Europe/Warsaw')
                     + ${endMinutes}::int * INTERVAL '1 minute'))
                   AND (${palletId}::text IS NULL OR strpos(lower(a.pallet_id), lower(${palletId})) > 0)
+                  AND (${authorFilter}::text IS NULL OR a.operator_id IN (SELECT jsonb_array_elements_text(${authorFilter}::jsonb)))
                   AND (${statusFilter} = '' OR a.new_status = ANY(string_to_array(${statusFilter}, ',')))
                   AND (${previousStatus}::text IS NULL OR a.previous_status = ${previousStatus})
                   AND (NOT ${changesOnly}::boolean OR (

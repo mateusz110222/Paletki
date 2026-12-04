@@ -929,7 +929,6 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                     onBackdropClick={() => {
                         if (!status.isSubmitting) actions.setIsBlockOpen(false);
                     }}
-                    backdropClassName="bg-black/60 backdrop-blur-sm"
                 >
                     <div
                         className="bg-brand-surface border border-brand-border rounded-xl w-full max-w-md p-6 space-y-4">
@@ -981,7 +980,6 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                     onBackdropClick={() => {
                         if (!status.isSubmitting) actions.setSelectedPalletForDelete(null);
                     }}
-                    backdropClassName="bg-black/70 backdrop-blur-sm"
                 >
                     <div className="w-full max-w-md overflow-hidden rounded-2xl border border-red-500/30 bg-brand-surface shadow-2xl">
                         <div className="flex items-center gap-3 border-b border-red-500/20 bg-red-950/30 p-5">

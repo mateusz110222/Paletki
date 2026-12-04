@@ -89,7 +89,6 @@ export const MaintenancePanelView: React.FC<MaintenancePanelViewProps> = (props)
             {data.selectedPallet && (
                 <ModalTransition
                     onBackdropClick={actions.closeServiceLog}
-                    backdropClassName="bg-brand-bg/80 backdrop-blur-md"
                 >
                     <div
                         className="relative bg-brand-surface border border-brand-border w-full max-w-xl max-h-[85dvh] rounded-2xl overflow-y-auto shadow-[0_0_50px_rgba(0,0,0,0.5)]">

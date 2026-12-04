@@ -77,7 +77,7 @@ vi.mock('./db', () => {
 });
 // Real SQL and real business handlers; only Encore's transport/runtime boundary is replaced.
 import {AddDefect, DeleteDefect, UpdateDefect, CreateOperatorReport, EditOperatorReport, GetOperatorReports} from './operator-reports';
-import {GetReports} from './reports';
+import {GetReportAuthors, GetReports} from './reports';
 import {ChangePalletStatus, BlockPallet, ResetPalletCycles, UnblockPallet} from './status';
 import {AddPallet, AddPalletRange, UpdatePallet, DeletePallet, GetPallet, GetAllPallets, GetPalletHistory, GetAllPalletHistory} from './pallet';
 import {ConfirmPalletWashing} from './washing';
@@ -794,6 +794,34 @@ suite('operator reports and reporting against isolated PostgreSQL', () => {
         await expect(GetPalletHistory(pallet)).resolves.toMatchObject({history: expect.arrayContaining([expect.objectContaining({new_status: 'DELETED'})])});
         state.auth = operator;
         await expect(GetPallet({...pallet, include_deleted: true})).rejects.toThrow();
+    });
+    it('lists distinct report authors and matches selected names before counting and paging', async () => {
+        await state.pool!.query(`INSERT INTO pallet_audit_logs(pallet_id,operator_id,previous_status,new_status,description,timestamp) VALUES
+            ('PAL-01','Anna Nowak','Washing_Required','Active','First team wash','2026-10-12T05:00:00Z'),
+            ('PAL-01','Anna Nowak II','Washing_Required','Active','Other department','2026-10-12T06:00:00Z'),
+            ('PAL-01','Kowalski, Łukasz','Washing_Required','Active','Second team wash','2026-10-12T07:00:00Z'),
+            ('PAL-01','Anna Nowak','Active','Damaged','Separate status','2026-10-12T08:00:00Z'),
+            ('PAL-01','Anna Nowak','Washing_Required','Active','Separate date','2026-10-13T05:00:00Z')`);
+        const {authors} = await GetReportAuthors();
+        expect(authors).toHaveLength(4);
+        expect(authors).toEqual(expect.arrayContaining(['IT A', 'Anna Nowak', 'Anna Nowak II', 'Kowalski, Łukasz']));
+
+        const filters = {mode: 'history' as const, from: '2026-10-12', to: '2026-10-12',
+            washed_only: true, statuses: 'Active', author: ['Anna Nowak', 'Kowalski, Łukasz'], limit: 1};
+        const first = await GetReports(filters);
+        expect(first.rows.map(row => row.operator)).toEqual(['Kowalski, Łukasz']);
+        expect(first.total_count).toBe(2);
+        const offset = await GetReports({...filters, offset: first.next_offset});
+        expect(offset.total_count).toBe(2);
+        expect(offset.rows.map(row => row.operator)).toEqual(['Anna Nowak']);
+        const cursor = await GetReports({...filters, before_timestamp: first.next_before_timestamp, before_id: first.next_before_id});
+        expect(cursor.rows).toEqual(offset.rows);
+        expect(cursor.next_before_id).toBeUndefined();
+        await expect(GetReports({...filters, author: ['Anna Nowak']})).resolves.toMatchObject({total_count: 1});
+        await expect(GetReports({...filters, author: ['Brak wpisów']})).resolves.toMatchObject({rows: [], total_count: 0});
+        await expect(GetReports({...filters, author: []})).resolves.toMatchObject({total_count: 3});
+        state.auth = operator;
+        await expect(GetReportAuthors()).rejects.toThrow();
     });
     it('links historical Blocked badges to the reason for the matching block', async () => {
         state.auth = itUser;

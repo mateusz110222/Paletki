@@ -416,7 +416,6 @@ export const OperatorPanelView: React.FC = () => {
                     <ModalTransition
                         onBackdropClick={() => actions.closeFaultModal()}
                         className={reportingWashing ? undefined : 'items-start pt-6 sm:pt-10'}
-                        backdropClassName="bg-black/80 backdrop-blur-sm"
                     >
                         <div
                             role="dialog"
@@ -493,7 +492,6 @@ export const OperatorPanelView: React.FC = () => {
                 {data.isOtherFaultOpen && data.isFaultConfirmOpen && data.pendingFault && (
                     <ModalTransition
                         onBackdropClick={() => actions.cancelFaultConfirmation()}
-                        backdropClassName="bg-black/85 backdrop-blur-sm"
                     >
                         <div
                             role="alertdialog"
