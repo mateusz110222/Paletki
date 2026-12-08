@@ -40,6 +40,7 @@ const documentationBundle = lazyBundle(() => import('../views/DocumentationView.
 const labBundle = lazyBundle(() => import('../views/LabView.tsx'));
 const DocumentationView = documentationBundle.view('DocumentationView');
 const LabView = labBundle.view('LabView');
+const LabBlockingView = labBundle.view('LabBlockingView');
 
 export const AppRoutes: React.FC = () => {
     const {isAuthenticated, apiClient} = useAuth();
@@ -67,7 +68,7 @@ export const AppRoutes: React.FC = () => {
         <ViewBoundary><Routes>
             <Route path="/dashboards" element={isAuthenticated ? <MainLayout><DashboardHubView/></MainLayout> : (
                 <main className="min-h-dvh bg-brand-bg p-6 text-brand-text sm:p-12">
-                    <ViewBoundary><DashboardHubView/></ViewBoundary>
+                    <ViewBoundary animate><DashboardHubView/></ViewBoundary>
                 </main>
             )}/>
             <Route path="/live" element={<LiveMonitorView/>}/>
@@ -162,6 +163,7 @@ const AuthenticatedRoutes: React.FC = () => {
                     <Route path="/lab" element={<LabView/>}/>
                     <Route path="/lab/table" element={<LabView mode="table"/>}/>
                     <Route path="/lab/scan" element={<LabView mode="scan"/>}/>
+                    <Route path="/lab/blocking" element={<LabBlockingView/>}/>
                 </>}
                 {canAccessMaintenance && (
                     <>

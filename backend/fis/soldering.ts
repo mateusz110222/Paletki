@@ -1,5 +1,4 @@
 import {api, APIError} from "encore.dev/api";
-import {config} from "../config";
 import {PalletStatus} from "../shared/types";
 import {normalizePalletId, normalizeStation} from "../shared/validation";
 import {palletsDatabase as db} from "../shared/persistence";
@@ -84,7 +83,15 @@ interface StationPalletSource {
     status: PalletStatus;
 }
 
-function requireCurrentStrain(palletId: string, strainStatus: string | undefined): void {
+interface StrainEnforcement {
+    blocking: boolean;
+    strain_status: StrainStatus;
+}
+
+function requireCurrentStrain(palletId: string, enforcement: StrainEnforcement | null): void {
+    if (!enforcement) throw APIError.internal("Could not read the LAB blocking policy.");
+    if (!enforcement.blocking) return;
+    const strainStatus = enforcement.strain_status;
     if (strainStatus === "current" || strainStatus === "due_soon") return;
     const expired = strainStatus === "expired";
     throw APIError.failedPrecondition(expired ? "The strain measurement has expired." : "The pallet has no recorded strain measurement.")
@@ -97,7 +104,7 @@ export const GetSolderingPallet = api(
         const palletId = normalizeSolderingPalletId(params.pallet_id);
 
         try {
-            const pallet = await db.queryRow<SolderingPallet>`
+            const result = await db.queryRow<SolderingPallet & StrainEnforcement>`
                 SELECT p.pallet_id,
                        max_cycles,
                        current_cycles,
@@ -108,19 +115,19 @@ export const GetSolderingPallet = api(
                        COALESCE(p.project, '') AS project,
                        COALESCE(p.model, '') AS model,
                        fis,
-                       strain.strain_status
+                       strain.strain_status,
+                       strain.blocking
                 FROM pallet_details p
-                JOIN pallet_strain_status strain ON strain.id = p.id
+                JOIN pallet_strain_enforcement strain ON strain.id = p.id
                 WHERE p.pallet_id = ${palletId} AND p.deleted_at IS NULL
             `;
 
-            if (!pallet) {
+            if (!result) {
                 throw APIError.notFound(`Pallet ${palletId} was not found.`)
                     .withDetails({reason: "PALLET_NOT_FOUND", pallet_id: palletId});
             }
-            if (config.fis.strainBlocking) {
-                requireCurrentStrain(palletId, pallet.strain_status);
-            }
+            requireCurrentStrain(palletId, result);
+            const {blocking: _blocking, ...pallet} = result;
             return pallet;
         } catch (error) {
             if (error instanceof APIError) throw error;
@@ -158,10 +165,8 @@ export const SetSolderingStationPallet = api(
                 throw APIError.failedPrecondition(`Pallet ${palletId} is not active (${pallet.status}).`)
                     .withDetails({reason: "PALLET_NOT_ACTIVE", pallet_id: palletId, pallet_status: pallet.status});
             }
-            if (config.fis.strainBlocking) {
-                const strain = await tx.queryRow<{strain_status: string}>`SELECT strain_status FROM pallet_strain_status WHERE id = ${pallet.id}`;
-                requireCurrentStrain(palletId, strain?.strain_status);
-            }
+            const strain = await tx.queryRow<StrainEnforcement>`SELECT strain_status, blocking FROM pallet_strain_enforcement WHERE id = ${pallet.id}`;
+            requireCurrentStrain(palletId, strain);
             await tx.exec`
                 DELETE FROM production_stations existing
                 USING pallet_details existing_pallet
@@ -243,10 +248,8 @@ export const RegisterSolderingCycle = api(
                 throw APIError.failedPrecondition(`Pallet ${palletId} reached its cycle limit (${pallet.max_cycles}).`)
                     .withDetails({reason: "CYCLE_LIMIT_REACHED", pallet_id: palletId, max_cycles: pallet.max_cycles});
             }
-            if (config.fis.strainBlocking) {
-                const strain = await tx.queryRow<{strain_status: string}>`SELECT strain_status FROM pallet_strain_status WHERE id = ${pallet.id}`;
-                requireCurrentStrain(palletId, strain?.strain_status);
-            }
+            const strain = await tx.queryRow<StrainEnforcement>`SELECT strain_status, blocking FROM pallet_strain_enforcement WHERE id = ${pallet.id}`;
+            requireCurrentStrain(palletId, strain);
 
             const updated = await tx.queryRow<Omit<PalletCycleState, "max_cycles">>`
                 UPDATE pallets

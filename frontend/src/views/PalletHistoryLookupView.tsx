@@ -5,6 +5,7 @@ import {ArrowRight, History, Scan} from 'lucide-react';
 import {useAuth} from '../auth/AuthContext';
 import {useTranslation} from '../i18n/LanguageContext';
 import {getErrorMessage} from '../lib/errors';
+import {palletHistoryDestination} from '../lib/palletHistoryNavigation';
 
 export function PalletHistoryLookupView() {
     const {apiClient} = useAuth();
@@ -20,7 +21,8 @@ export function PalletHistoryLookupView() {
         setLoading(true); setError(null);
         try {
             const {pallet} = await apiClient.pallet.GetPallet(palletId, {acceptLanguage: language, include_deleted: true});
-            navigate(`/maintenance/pallets/${encodeURIComponent(pallet.pallet_id)}/history`);
+            const {to, state} = palletHistoryDestination('maintenance', pallet.pallet_id);
+            navigate(to, {state});
         } catch (cause) {
             setError(getErrorMessage(cause, t('history_load_error')));
         } finally {setLoading(false);}

@@ -8,6 +8,7 @@ import {useAuth} from '../auth/AuthContext';
 import {useTranslation} from '../i18n/LanguageContext';
 import {asPallet} from '../lib/api';
 import {getErrorMessage} from '../lib/errors';
+import {palletHistoryDestination} from '../lib/palletHistoryNavigation';
 import {refreshPalletData} from '../lib/queryCache';
 import {PalletStatusSpan} from '../components/PalletStatusSpan';
 import {TextareaField} from '../components/FormFields';
@@ -125,7 +126,7 @@ export function WashingScannerView() {
                 {pallet && <section aria-labelledby="washing-history-title" className="min-w-0 rounded-xl bg-brand-bg p-4">
                         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                             <h3 id="washing-history-title" className="text-sm font-semibold text-brand-text">{t('washing_recent_history')}</h3>
-                            <Link to={`/maintenance/pallets/${encodeURIComponent(pallet.pallet_id)}/history`} className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-brand-text-muted hover:text-brand-text focus-visible:outline-2 focus-visible:outline-brand-accent">{t('washing_full_history')}<ArrowRight size={14}/></Link>
+                            <Link {...palletHistoryDestination('maintenance', pallet.pallet_id)} className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-brand-text-muted hover:text-brand-text focus-visible:outline-2 focus-visible:outline-brand-accent">{t('washing_full_history')}<ArrowRight size={14}/></Link>
                         </div>
                         {recentHistory.isPending && <p role="status" className="py-3 text-sm text-brand-text-muted">{t('history_loading')}</p>}
                         {recentHistory.isError && <div role="alert" className="py-3 text-sm text-brand-text-muted"><p>{t('history_load_error')}</p><button type="button" onClick={() => void recentHistory.refetch()} className="mt-2 min-h-11 font-semibold text-brand-text underline underline-offset-4">{t('washing_history_retry')}</button></div>}

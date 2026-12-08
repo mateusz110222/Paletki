@@ -40,7 +40,7 @@ export const OperatorPanelView: React.FC = () => {
     };
 
     return (
-        <div className="w-full min-w-0 space-y-4 xl:space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-300" id="operator-panel-container">
+        <div className="w-full min-w-0 space-y-4 xl:space-y-6" id="operator-panel-container">
             {/* Pasek narzędziowy: Status sieci, regulacja głośności i przycisk włączania dźwięków */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 pb-0.5">
                 <div className="flex items-center gap-3">

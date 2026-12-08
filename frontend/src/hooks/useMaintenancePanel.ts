@@ -20,7 +20,6 @@ export function useMaintenancePanel({pallets}: UseMaintenancePanelProps) {
     const {apiClient} = useAuth();
     const queryClient = useQueryClient();
 
-    const [activeTab, setActiveTab] = useState<keyof ReturnType<typeof getMaintenanceQueues>>('queue');
     const [now, setNow] = useState(Date.now);
     useEffect(() => {
         const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -31,8 +30,17 @@ export function useMaintenancePanel({pallets}: UseMaintenancePanelProps) {
     const [modalError, setModalError] = useState('');
     const [isSubmitting, setIsSubmitting] = useState(false);
     const submitting = useRef(false);
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
     const searchTermFromURL = searchParams.get('searchTerm') || '';
+    const tab = searchParams.get('tab');
+    const activeTab = tab === 'repairs' || tab === 'routine' || tab === 'soon' ? tab : 'queue';
+
+    const setActiveTab = (nextTab: keyof ReturnType<typeof getMaintenanceQueues>) => {
+        const nextParams = new URLSearchParams(searchParams);
+        if (nextTab === 'queue') nextParams.delete('tab');
+        else nextParams.set('tab', nextTab);
+        setSearchParams(nextParams, {replace: true});
+    };
 
     const queues = useMemo(() => getMaintenanceQueues(pallets), [pallets]);
     const visiblePallets = queues[activeTab].filter(pallet => matchesPalletSearch(pallet, searchTermFromURL));

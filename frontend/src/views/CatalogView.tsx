@@ -16,7 +16,7 @@ export function CatalogView() {
         clearProjectFilter, refresh,
     } = useCatalogView();
     const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg border border-brand-border px-3 py-2 text-xs font-bold hover:bg-brand-surface-high disabled:opacity-40';
-    return <div className="space-y-4 animate-in fade-in duration-300">
+    return <div className="space-y-4">
         <section className="overflow-hidden rounded-2xl border border-brand-border/70 bg-brand-surface">
             <div className="flex flex-col gap-5 p-5 sm:p-6 xl:flex-row xl:items-center xl:justify-between">
                 <div className="flex items-start gap-4">
@@ -118,7 +118,7 @@ export function CatalogView() {
                                     </div>
                                     <div className="min-w-0">
                                         <span className="text-base font-bold wrap-anywhere">{entry.name}</span>
-                                        <p className="mt-1 text-sm leading-snug wrap-anywhere text-brand-text-muted">{entry.kind === 'project' ? t('catalog_project_record') : entry.project}</p>
+                                        {entry.kind === 'model' && <p className="mt-1 text-sm leading-snug wrap-anywhere text-brand-text-muted">{entry.project}</p>}
                                     </div>
                                 </div>
                             </td>

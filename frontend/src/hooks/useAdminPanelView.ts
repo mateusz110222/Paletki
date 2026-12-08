@@ -1,5 +1,6 @@
 import { ADMIN_COLUMNS_STORAGE_KEY, readHiddenColumns, savePreference, type OptionalColumn, type SortKey } from '../lib/tablePreferences';
 import { postBroadcastMessage, subscribeBroadcast } from '../lib/broadcastSync';
+import {palletHistoryDestination} from '../lib/palletHistoryNavigation';
 import { useEffect, useState } from 'react';
 
 import { useTranslation } from '../i18n/LanguageContext.tsx';
@@ -103,7 +104,8 @@ export function useAdminPanelView(_props: Parameters<typeof useAdminPanel>[0], p
         rangeCycleStepValid,
     );
     const openPalletHistory = (pallet: Pallet) => {
-        navigate(`/admin/pallets/${encodeURIComponent(pallet.pallet_id)}/history`);
+        const {to, state} = palletHistoryDestination('admin', pallet.pallet_id);
+        navigate(to, {state});
     };
 
     useEffect(() => {setSelectedMachine(selectedMachineFromUrl);}, [selectedMachineFromUrl, setSelectedMachine]);

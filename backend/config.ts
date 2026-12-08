@@ -164,7 +164,6 @@ export const config = Object.freeze({
         outboxWorkerToken: process.env.FIS_OUTBOX_WORKER_TOKEN_FILE
             ? readFileSync(process.env.FIS_OUTBOX_WORKER_TOKEN_FILE, "utf8").trim()
             : process.env.FIS_OUTBOX_WORKER_TOKEN?.trim() ?? "",
-        strainBlocking: optionalBooleanEnv("FIS_STRAIN_BLOCKING", false),
         outboxCompletedRetentionDays: optionalPositiveIntegerEnv("FIS_OUTBOX_COMPLETED_RETENTION_DAYS", 30),
     }),
     fisGroups: Object.freeze({

@@ -94,6 +94,8 @@ const pl = {
     auth_lab_required: "Dostęp do modułu LAB wymaga członkostwa w grupie cpe w FIS.",
     strain_date_invalid: "Podaj prawidłową datę pomiaru.",
     strain_date_future: "Data pomiaru nie może być w przyszłości.",
+    strain_blocking_invalid: "Nieprawidłowe ustawienie blokowania LAB.",
+    strain_blocking_item_missing: "Wybrany projekt lub model już nie istnieje.",
     fis_groups_unavailable: "Nie udało się sprawdzić grup użytkownika w FIS.",
 } as const;
 
@@ -191,6 +193,8 @@ const en: Record<TranslationKey, string> = {
     auth_lab_required: "LAB access requires membership in the FIS cpe group.",
     strain_date_invalid: "Provide a valid measurement date.",
     strain_date_future: "The measurement date cannot be in the future.",
+    strain_blocking_invalid: "Invalid LAB blocking setting.",
+    strain_blocking_item_missing: "The selected project or model no longer exists.",
     fis_groups_unavailable: "Could not verify the user's FIS groups.",
 };
 

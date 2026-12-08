@@ -1,7 +1,7 @@
 import { useToast } from '../components/ToastProvider';
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { AuditLog, Pallet } from '@backend/shared/types';
 import { useTranslation } from '../i18n/LanguageContext.tsx';
 import { useAuth } from '../auth/AuthContext.tsx';
@@ -23,7 +23,6 @@ function timestampValue(timestamp: string): number {
 
 export function usePalletHistoryView() {
     const {palletId = ''} = useParams();
-    const navigate = useNavigate();
     const {t, language} = useTranslation();
     const {apiClient} = useAuth();
     const [pallet, setPallet] = useState<Pallet | null>(null);
@@ -207,7 +206,6 @@ export function usePalletHistoryView() {
 
     return {
         palletId,
-        navigate,
         t,
         language,
         pallet,

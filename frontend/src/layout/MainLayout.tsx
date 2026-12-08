@@ -1,12 +1,13 @@
 import {ViewBoundary} from '../components/ViewBoundary';
 import React, {useCallback, useState, type ReactNode} from 'react';
-import {Link, Outlet, useLocation} from 'react-router';
+import {Outlet, useLocation} from 'react-router';
 import {useAuth} from '../auth/AuthContext.tsx';
 import {useTranslation} from '../i18n/LanguageContext.tsx';
 import {DisplayPreferences} from '../components/DisplayPreferences';
 import {Sidebar} from './Sidebar.tsx';
 import {ArrowLeft, Menu} from 'lucide-react';
 import {useDocumentMetadata} from '../hooks/useDocumentMetadata.ts';
+import {BackLink} from '../components/BackLink';
 
 export const MainLayout: React.FC<{children?: ReactNode}> = ({children}) => {
     const {user, isGuest, canManagePallets, isMaintenanceOnly, canAccessMaintenance, canAccessLab, accessGroups, logout} = useAuth();
@@ -60,6 +61,8 @@ export const MainLayout: React.FC<{children?: ReactNode}> = ({children}) => {
                 return {title: t('lab_title'), sub: t('lab_table_title'), back: labBack};
             case '/lab/scan':
                 return {title: t('lab_title'), sub: t('lab_scan_title'), back: labBack};
+            case '/lab/blocking':
+                return {title: t('lab_title'), sub: t('lab_blocking_title'), back: labBack};
             case '/live':
                 return {title: t('panel_live_title'), sub: t('panel_live_subtitle')};
             default:
@@ -99,10 +102,10 @@ export const MainLayout: React.FC<{children?: ReactNode}> = ({children}) => {
                         >
                             <Menu size={22}/>
                         </button>
-                        {back && <Link to={back.to} aria-label={back.label} title={back.label}
+                        {back && <BackLink to={back.to} label={back.label}
                             className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-brand-border bg-brand-surface text-brand-text-muted transition-colors hover:border-brand-accent/50 hover:text-brand-accent focus-visible:outline-2 focus-visible:outline-brand-accent">
                             <ArrowLeft size={19} aria-hidden="true"/>
-                        </Link>}
+                        </BackLink>}
                         <div className="min-w-0">
                             <h2 className="text-xl xl:text-2xl font-extrabold text-brand-text">{title}</h2>
                             <p className="mt-0.5 text-sm font-medium text-brand-text-muted xl:mt-1">{sub}</p>
@@ -115,7 +118,7 @@ export const MainLayout: React.FC<{children?: ReactNode}> = ({children}) => {
                 </div>
 
                 {/* Dynamic Widoki (Admin, Operator, Maintenance, Live) */}
-                <ViewBoundary>{children ?? <Outlet/>}</ViewBoundary>
+                <ViewBoundary animate>{children ?? <Outlet/>}</ViewBoundary>
             </main>
         </div>
     );

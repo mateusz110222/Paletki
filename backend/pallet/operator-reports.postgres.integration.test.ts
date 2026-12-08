@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
     pool: null as Pool | null, auth: null as AuthData | null, cardName: 'Anna Nowak',
     afterRead: null as ((sql: string) => Promise<void>) | null,
     sync: vi.fn(), ensure: vi.fn(), delete: vi.fn(),
-    fis: {strainBlocking: false, requestTimeoutMs: 1000, outboxCompletedRetentionDays: 30, outboxWorkerToken: 'fixture-worker-token',
+    fis: {requestTimeoutMs: 1000, outboxCompletedRetentionDays: 30, outboxWorkerToken: 'fixture-worker-token',
         router1Url: 'http://fis-1.test', router2Url: 'http://fis-2.test'},
 }));
 vi.mock('./fis-client', () => ({FisClient: class {
@@ -89,6 +89,7 @@ import {ProcessFisOutbox, ReconcileFisOutbox, enqueueFisSync} from './fis-outbox
 import {db} from './db';
 import {localizeAuditLog} from './audit-description';
 import {GetStrainHistory, GetStrainPallets, RecordStrainMeasurement, RecordStrainMeasurements} from './strain';
+import {GetStrainBlocking, UpdateStrainBlocking} from './strain-blocking';
 import {GetSolderingPallet, RegisterSolderingCycle, SetSolderingStationPallet} from '../fis/soldering';
 
 const operator: AuthData = {fullName: 'Operator A', hasITDepartmentAccess: false, hasURDepartmentAccess: false, hasMEDepartmentAccess: false} as AuthData;
@@ -127,13 +128,13 @@ suite('operator reports and reporting against isolated PostgreSQL', () => {
     });
     beforeEach(async () => {
         state.auth = ur;
-        state.fis.strainBlocking = false;
         state.afterRead = null;
         state.sync.mockReset().mockResolvedValue(undefined);
         state.ensure.mockReset().mockResolvedValue(undefined);
         state.delete.mockReset().mockResolvedValue(true);
         await state.pool!.query('TRUNCATE auth_sessions, fis_outbox, operator_reports, defects, pallet_audit_logs, pallets, pallet_models, projects CASCADE');
         await state.pool!.query('UPDATE fis_reconciliation_state SET last_pallet_id=0');
+        await state.pool!.query('UPDATE lab_strain_blocking SET blocking=FALSE');
         await state.pool!.query("INSERT INTO projects(id,name) VALUES(1,'Project'); INSERT INTO pallet_models(id,project_id,name) VALUES(1,1,'Model'); INSERT INTO pallets(pallet_id,project_id,model_id,max_cycles,nests,created_by) VALUES('PAL-01',1,1,100,1,'IT A')");
     });
     afterAll(async () => {await state.pool?.end();});
@@ -147,7 +148,7 @@ suite('operator reports and reporting against isolated PostgreSQL', () => {
         await expect(GetSolderingPallet(pallet)).resolves.toMatchObject({...pallet, strain_status: 'missing'});
 
         state.auth = {...operator, userID: 'lab-user', hasLabAccess: true};
-        state.fis.strainBlocking = true;
+        await UpdateStrainBlocking({scope: 'global', blocking: true});
         await expect(GetSolderingPallet(pallet)).rejects.toMatchObject({details: {reason: 'STRAIN_MISSING'}});
         await expect(SetSolderingStationPallet(station)).rejects.toMatchObject({details: {reason: 'STRAIN_MISSING'}});
         await expect(RegisterSolderingCycle(station)).rejects.toMatchObject({details: {reason: 'STRAIN_MISSING'}});
@@ -157,9 +158,9 @@ suite('operator reports and reporting against isolated PostgreSQL', () => {
         await expect(RecordStrainMeasurement({...pallet, measured_on: daysAgo(-1), acceptLanguage: 'en'})).rejects.toThrow(/future/);
         await expect(RecordStrainMeasurement({...pallet, measured_on: '2025-02-29', acceptLanguage: 'en'})).rejects.toThrow(/valid/);
         await RecordStrainMeasurement({...pallet, measured_on: daysAgo(366)});
-        state.fis.strainBlocking = false;
+        await UpdateStrainBlocking({scope: 'global', blocking: false});
         await expect(GetSolderingPallet(pallet)).resolves.toMatchObject({...pallet, strain_status: 'expired'});
-        state.fis.strainBlocking = true;
+        await UpdateStrainBlocking({scope: 'global', blocking: true});
         await expect(GetSolderingPallet(pallet)).rejects.toMatchObject({details: {reason: 'STRAIN_EXPIRED'}});
         await expect(RegisterSolderingCycle(station)).rejects.toMatchObject({details: {reason: 'STRAIN_EXPIRED'}});
         await RecordStrainMeasurement({...pallet, measured_on: daysAgo(365)});
@@ -174,6 +175,36 @@ suite('operator reports and reporting against isolated PostgreSQL', () => {
             .toEqual([today, daysAgo(365), daysAgo(366)].map(date => [date, 'lab-user']));
         await state.pool!.query("UPDATE pallets SET created_at = created_at + interval '1 second' WHERE pallet_id = 'PAL-01'");
         await expect(GetSolderingPallet(pallet)).rejects.toMatchObject({details: {reason: 'STRAIN_MISSING'}});
+    });
+    it('applies saved LAB blocking rules consistently to FIS lookup, station assignment and cycles', async () => {
+        const pallet = {pallet_id: 'PAL-01'};
+        const station = {...pallet, station: 'SOLDER-01'};
+        const blocked = {details: {reason: 'STRAIN_MISSING'}};
+        await expect(GetStrainBlocking({})).rejects.toThrow(/cpe/);
+        await expect(UpdateStrainBlocking({scope: 'global', blocking: true})).rejects.toThrow(/cpe/);
+        state.auth = {...operator, userID: 'lab-user', hasLabAccess: true};
+
+        await UpdateStrainBlocking({scope: 'model', id: 1, blocking: true});
+        await expect(GetSolderingPallet(pallet)).resolves.toMatchObject(pallet);
+        await UpdateStrainBlocking({scope: 'global', blocking: true});
+        await UpdateStrainBlocking({scope: 'project', id: 1, blocking: false});
+        await expect(GetStrainBlocking({})).resolves.toMatchObject({
+            blocking: true,
+            projects: [{id: 1, blocking: false}],
+            models: [{id: 1, project_id: 1, blocking: true}],
+        });
+        await expect(GetSolderingPallet(pallet)).rejects.toMatchObject(blocked);
+        await expect(SetSolderingStationPallet(station)).rejects.toMatchObject(blocked);
+        await expect(RegisterSolderingCycle(station)).rejects.toMatchObject(blocked);
+
+        await UpdateStrainBlocking({scope: 'model', id: 1, blocking: null});
+        await expect(GetSolderingPallet(pallet)).resolves.toMatchObject(pallet);
+        await expect(SetSolderingStationPallet(station)).resolves.toMatchObject(station);
+        await expect(RegisterSolderingCycle(station)).resolves.toMatchObject({current_cycles: 1});
+        await UpdateStrainBlocking({scope: 'project', id: 1, blocking: null});
+        await expect(GetSolderingPallet(pallet)).rejects.toMatchObject(blocked);
+        await UpdateStrainBlocking({scope: 'model', id: 1, blocking: false});
+        await expect(RegisterSolderingCycle(station)).resolves.toMatchObject({current_cycles: 2});
     });
     it('records a LAB selection atomically and accepts retries', async () => {
         const params = {pallet_ids: ['PAL-01', 'PAL-02'], measured_on: '2025-01-01'};

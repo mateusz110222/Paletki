@@ -4,6 +4,7 @@ import React from 'react';
 import {Link} from 'react-router';
 import {PalletStatusSpan} from '../components/PalletStatusSpan';
 import {remainingCycles, waitingTime, washingSoonRatio} from '../lib/maintenanceQueue';
+import {palletHistoryDestination} from '../lib/palletHistoryNavigation';
 import {
     AlertCircle,
     AlertTriangle,
@@ -37,7 +38,7 @@ export const MaintenancePanelView: React.FC<MaintenancePanelViewProps> = (props)
     useEscapeKey(data.selectedPallet !== null, actions.closeServiceLog);
 
     return (
-        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-300" id="maintenance-panel-container">
+        <div className="space-y-6" id="maintenance-panel-container">
             <SearchInput/>
 
             <section className="rounded-xl border border-brand-border bg-brand-surface">
@@ -59,7 +60,8 @@ export const MaintenancePanelView: React.FC<MaintenancePanelViewProps> = (props)
                         const waiting = waitingTime(pallet, data.now, language);
                         return <article key={pallet.pallet_id} className="flex min-w-0 flex-col gap-3 rounded-lg border border-brand-border bg-brand-bg p-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <Link to={`/maintenance/pallets/${encodeURIComponent(pallet.pallet_id)}/history`} className="wrap-anywhere font-mono text-sm font-bold text-indigo-300 underline underline-offset-4">
+                                <Link {...palletHistoryDestination('maintenance', pallet.pallet_id)}
+                                    className="wrap-anywhere font-mono text-sm font-bold text-indigo-300 underline underline-offset-4">
                                     {pallet.pallet_id}
                                 </Link>
                                 {active ? <span className="text-xs font-bold text-yellow-400">{t('maintenance_remaining_cycles', {count: remainingCycles(pallet)})}</span>

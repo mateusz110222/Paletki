@@ -1,7 +1,7 @@
-import {RequiredMark} from '../components/FormFields';
+import {InputField} from '../components/FormFields';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import {AlertCircle, ClipboardList, FlaskConical, Plus, RefreshCw, Scan, Search, X} from 'lucide-react';
+import {AlertCircle, CalendarDays, Check, ClipboardList, FlaskConical, Plus, RefreshCw, Scan, Search, ShieldCheck, X} from 'lucide-react';
 import {useAuth} from '../auth/AuthContext';
 import {useTranslation} from '../i18n/LanguageContext';
 import type {pallet} from '../lib/client';
@@ -12,6 +12,8 @@ import {ModalFormActions} from '../components/ModalFormActions';
 import {SelectedPalletList} from '../components/SelectedPalletList';
 import {PanelChoiceCard} from '../components/PanelChoiceCard';
 import {PalletScannerForm} from '../components/PalletScannerForm';
+
+export {LabBlockingView} from './LabBlockingView';
 
 const queueKey = ['lab-strain'] as const;
 const filters = ['attention', 'due_soon', 'all'] as const;
@@ -40,7 +42,6 @@ function StrainStatusBadge({status}: {status: pallet.StrainPallet['strain_status
     </span>;
 }
 
-const control = 'rounded-md border border-brand-border bg-brand-bg px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-accent';
 const secondary = 'inline-flex min-h-10 items-center gap-2 rounded-md border border-brand-border px-3 text-sm font-semibold hover:bg-brand-surface-high focus-visible:outline-2 focus-visible:outline-brand-accent disabled:opacity-50';
 const detailColumn = 'hidden @min-[56rem]:table-cell';
 
@@ -57,12 +58,13 @@ function useStrainQueue() {
 
 export function LabView({mode}: {mode?: 'table' | 'scan'}) {
     const {t} = useTranslation();
-    if (!mode) return <section className="@container mx-auto w-full max-w-5xl">
-        <div className="grid gap-[clamp(0.75rem,2vh,1.25rem)] @min-[43rem]:grid-cols-2">
+    if (!mode) return <nav aria-label={t('lab_subtitle')} className="@container mx-auto w-full max-w-5xl">
+        <div className="grid gap-[clamp(0.75rem,2vh,1.25rem)] @min-[43rem]:grid-cols-4 @min-[43rem]:[&>a]:col-span-2 @min-[43rem]:[&>a:last-child]:col-[2/span_2]">
             <PanelChoiceCard to="/lab/table" title={t('lab_table_title')} description={t('lab_table_intro')} eyebrow={t('lab_status')} icon={ClipboardList}/>
             <PanelChoiceCard to="/lab/scan" title={t('lab_scan_title')} description={t('lab_scan_intro')} eyebrow={t('lab_action')} icon={Scan} tone="teal"/>
+            <PanelChoiceCard to="/lab/blocking" title={t('lab_blocking_title')} description={t('lab_blocking_intro')} eyebrow={t('lab_policy_rule')} icon={ShieldCheck}/>
         </div>
-    </section>;
+    </nav>;
     return mode === 'table' ? <LabTable/> : <LabScanner/>;
 }
 
@@ -253,7 +255,7 @@ function LabTable() {
         sort.key === key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'
     );
 
-    return <section aria-label={t('lab_title')} className="min-w-0 space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-300">
+    return <section aria-label={t('lab_title')} className="min-w-0 space-y-5">
         {saved && <p role="status" className="text-sm text-emerald-300">{t('lab_saved')}</p>}
         {query.isPending && <p role="status" className="rounded-xl border border-brand-border bg-brand-surface p-5 text-sm text-brand-text-muted">{t('lab_loading')}</p>}
         {query.isError && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-brand-border bg-brand-surface p-4">
@@ -498,35 +500,63 @@ function StrainDialog({pallets, today, formatDate, onClose, onSaved}: {
             void invalidateAndBroadcast(queryClient, [queueKey]);
         },
     });
-    return <dialog ref={dialog} aria-labelledby="lab-dialog-title" className="ui-dialog m-auto max-h-[90dvh] w-[min(32rem,calc(100%-2rem))] rounded-lg border border-brand-border bg-brand-surface p-5 text-brand-text shadow-xl sm:p-6"
+    const selected = pallets[0];
+    return <dialog ref={dialog} aria-labelledby="lab-dialog-title" className="ui-dialog m-auto max-h-[calc(100dvh-1.5rem)] w-[min(32rem,calc(100%-1.5rem))] overflow-hidden rounded-2xl border border-brand-border bg-brand-surface p-0 text-brand-text shadow-xl"
         onCancel={event => {event.preventDefault(); if (!save.isPending) onClose();}}>
-        <h2 id="lab-dialog-title" className="text-xl font-bold">{t('lab_action')}</h2>
-        <form className="mt-4 space-y-4" onSubmit={event => {event.preventDefault(); if (!save.isPending) save.mutate();}}>
-            <SelectedPalletList pallets={pallets} statusLabel={t('lab_status')} renderStatus={row => <StrainStatusBadge status={row.strain_status}/>}/>
-            <label className="block text-sm font-semibold">
-                {t('lab_date')}<RequiredMark/>
-                <input type="date" autoFocus required min="0001-01-01" max={today} value={measuredOn} disabled={save.isPending}
-                    className={`${control} mt-2 block w-full`} onChange={event => setMeasuredOn(event.target.value)}/>
-            </label>
-            {save.isError && <p role="alert" className="text-sm text-rose-300">{getErrorMessage(save.error, t('lab_save_error'))}</p>}
-            <ModalFormActions onCancel={onClose} submitLabel={t('lab_record')} isSubmitting={save.isPending}/>
+        <form className="flex max-h-[calc(100dvh-1.5rem)] flex-col"
+            onSubmit={event => {event.preventDefault(); if (!save.isPending) save.mutate();}}>
+            <header className="flex shrink-0 items-start gap-3 border-b border-brand-border/60 bg-brand-bg/35 p-4 sm:px-6">
+                <CalendarDays size={21} aria-hidden="true" className="mt-1 shrink-0 text-brand-accent"/>
+                <div className="min-w-0 flex-1">
+                    <h2 id="lab-dialog-title" className="text-lg font-bold">{t('lab_action')}</h2>
+                    {single ? <div className="mt-1 text-sm">
+                        <p className="wrap-anywhere font-semibold">{palletId}</p>
+                        <p className="wrap-anywhere text-brand-text-muted">{selected.project} · {selected.model}</p>
+                    </div> : <p className="mt-1 text-sm text-brand-text-muted">{t('lab_batch_count', {count: pallets.length})}</p>}
+                </div>
+                <button type="button" aria-label={t('btn_close')} disabled={save.isPending} onClick={onClose}
+                    className="grid size-11 shrink-0 place-items-center rounded-lg border border-brand-border/70 text-brand-text-muted hover:bg-brand-surface-high disabled:opacity-50">
+                    <X size={18} aria-hidden="true"/>
+                </button>
+            </header>
+            <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+                <div>
+                    <div className="flex items-end gap-2">
+                        <InputField label={t('lab_date')} type="date" required min="0001-01-01" max={today} value={measuredOn}
+                            disabled={save.isPending} fieldClassName="flex min-w-0 flex-1 flex-col gap-1.5" labelClassName="text-sm font-bold"
+                            className="min-h-11 w-full min-w-0 rounded-lg border border-brand-border bg-brand-bg px-3 text-sm"
+                            onChange={event => setMeasuredOn(event.target.value)}/>
+                        <button type="button" className={secondary + ' min-h-11 shrink-0'}
+                            disabled={save.isPending || measuredOn === today} onClick={() => setMeasuredOn(today)}>{t('lab_today')}</button>
+                    </div>
+                    <p className="mt-2 text-xs text-brand-text-muted">{t('lab_validity')}</p>
+                </div>
+                {!single && <SelectedPalletList pallets={pallets} statusLabel={t('lab_status')} renderStatus={row => <StrainStatusBadge status={row.strain_status}/>}/>}
+                {single && <details className="rounded-lg border border-brand-border/70 bg-brand-bg/35">
+                    <summary className="cursor-pointer rounded-lg px-3 py-3 text-sm font-semibold hover:bg-brand-surface-high">{t('lab_history')}</summary>
+                    <div className="border-t border-brand-border/70 px-3 py-2 text-sm">
+                        {history.isPending && <p role="status" className="py-1 text-brand-text-muted">{t('lab_loading')}</p>}
+                        {history.isError && <div role="alert" className="flex flex-wrap items-center gap-2">
+                            {t('lab_error')} <button type="button" className={secondary} onClick={() => void history.refetch()}>{t('lab_retry')}</button>
+                        </div>}
+                        {history.data?.measurements.length === 0 && <p className="py-1 text-brand-text-muted">{t('lab_history_empty')}</p>}
+                        {history.isSuccess && <ul className="divide-y divide-brand-border">
+                            {history.data.measurements.map(entry => <li key={entry.measured_on} className="py-2">
+                                <time dateTime={entry.measured_on} className="tabular-nums font-medium">{formatDate(entry.measured_on)}</time>
+                                <p className="mt-0.5 break-words text-xs text-brand-text-muted">{t('lab_recorded_by', {
+                                    user: entry.recorded_by,
+                                    date: new Intl.DateTimeFormat(language, {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Warsaw'}).format(new Date(entry.recorded_at)),
+                                })}</p>
+                            </li>)}
+                        </ul>}
+                    </div>
+                </details>}
+                {save.isError && <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-400/10 px-3 py-2 text-sm">{getErrorMessage(save.error, t('lab_save_error'))}</p>}
+            </div>
+            <footer className="shrink-0 px-4 pb-4 sm:px-6">
+                <ModalFormActions onCancel={onClose} submitLabel={t('lab_record')} isSubmitting={save.isPending}
+                    submitIcon={<Check size={17} aria-hidden="true"/>}/>
+            </footer>
         </form>
-        {single && <section aria-labelledby="lab-history-heading" className="mt-6 border-t border-brand-border pt-4">
-            <h3 id="lab-history-heading" className="font-semibold">{t('lab_history')}</h3>
-            {history.isPending && <p role="status" className="mt-2 text-sm text-brand-text-muted">{t('lab_loading')}</p>}
-            {history.isError && <div role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                {t('lab_error')} <button className={secondary} onClick={() => void history.refetch()}>{t('lab_retry')}</button>
-            </div>}
-            {history.data?.measurements.length === 0 && <p className="mt-2 text-sm text-brand-text-muted">{t('lab_history_empty')}</p>}
-            {history.isSuccess && <ul className="mt-2 divide-y divide-brand-border">
-                {history.data.measurements.map(entry => <li key={entry.measured_on} className="py-2 text-sm">
-                    <time dateTime={entry.measured_on} className="tabular-nums font-medium">{formatDate(entry.measured_on)}</time>
-                    <p className="mt-0.5 break-words text-xs text-brand-text-muted">{t('lab_recorded_by', {
-                        user: entry.recorded_by,
-                        date: new Intl.DateTimeFormat(language, {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Warsaw'}).format(new Date(entry.recorded_at)),
-                    })}</p>
-                </li>)}
-            </ul>}
-        </section>}
     </dialog>;
 }

@@ -932,16 +932,16 @@ html[data-modal-open] body::-webkit-scrollbar {
 
 @media (prefers-reduced-motion: no-preference) {
   /* Opacity keeps fixed dialogs and sticky elements in their normal coordinates. */
-  .staff-main > .animate-in > :not(.fixed),
+  .view-enter {
+    animation: section-reveal 260ms ease-out;
+  }
+
   .dashboard-screen > main > section {
     animation: section-reveal 360ms ease-out backwards;
   }
 
-  .staff-main > .animate-in > :nth-child(2),
   .dashboard-screen > main > section:nth-of-type(2) { animation-delay: 45ms; }
-  .staff-main > .animate-in > :nth-child(3),
   .dashboard-screen > main > section:nth-of-type(3) { animation-delay: 90ms; }
-  .staff-main > .animate-in > :nth-child(n + 4),
   .dashboard-screen > main > section:nth-of-type(n + 4) { animation-delay: 135ms; }
 
   :where(button:not(:disabled), .app-nav-link) {

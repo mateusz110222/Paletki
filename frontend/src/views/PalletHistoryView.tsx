@@ -11,9 +11,9 @@ import { Pagination } from '../components/Pagination.tsx';
 import { formatHistoryEntries, formatOperatorsCount } from '../i18n/pluralization.ts';
 
 import {usePalletHistoryView} from '../hooks/usePalletHistoryView';
+import {BackLink} from '../components/BackLink';
 export const PalletHistoryView: React.FC<{backPath?: string}> = ({backPath = '/admin'}) => {
     const {
-        navigate,
         t,
         language,
         pallet,
@@ -86,19 +86,17 @@ export const PalletHistoryView: React.FC<{backPath?: string}> = ({backPath = '/a
                 <History className="mx-auto mb-3 text-red-400" size={32}/>
                 <h3 className="font-bold text-brand-text">{t('history_load_error')}</h3>
                 <p className="mt-2 text-sm text-red-300">{error}</p>
-                {backPath === '/admin' && <button
-                    type="button"
-                    onClick={() => navigate(backPath)}
+                {backPath === '/admin' && <BackLink to={backPath} label={t('history_back_to_admin')} showLabel
                     className="mt-6 inline-flex items-center gap-2 rounded-lg border border-brand-border bg-brand-surface px-4 py-2 text-xs font-bold uppercase text-brand-text transition-colors hover:border-brand-accent hover:text-brand-accent"
                 >
-                    <ArrowLeft size={15}/> {t('history_back_to_admin')}
-                </button>}
+                    <ArrowLeft size={15} aria-hidden="true"/>
+                </BackLink>}
             </div>
         );
     }
 
     return (
-        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-300" id="pallet-history-container">
+        <div className="space-y-6" id="pallet-history-container">
             <section className="relative overflow-hidden rounded-2xl border border-brand-border bg-brand-surface p-6">
                 <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-brand-accent/10 blur-3xl"/>
                 <div className="relative flex flex-col gap-6">

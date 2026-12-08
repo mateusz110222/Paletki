@@ -1,6 +1,7 @@
 import {useEffect, useId, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {Link, useLocation, useSearchParams} from 'react-router';
+import {palletHistoryDestination} from '../lib/palletHistoryNavigation';
 import {Download, FileSpreadsheet, RefreshCw, ArrowRight, FilterX, Search, SlidersHorizontal, X} from 'lucide-react';
 import {PALLET_STATUSES, type PalletStatus} from '@backend/shared/types';
 import type {ReportRow} from '@backend/shared/types';
@@ -372,7 +373,7 @@ export function ReportsView() {
             {!invalidDates && Boolean(query.data?.rows.length) && <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs"><thead className="border-b border-brand-border bg-brand-bg/40 text-xs uppercase tracking-wider text-brand-text-muted"><tr>{[t('col_pallet_id'),t('col_project')+' / '+t('col_model'),t('label_machine'),t('reports_previous'),t('reports_next_status'),t('reports_date'),t('report_description'),t('reports_operator')].map(header => <th key={header} scope="col" className="whitespace-nowrap px-3 py-3 font-bold">{header}</th>)}</tr></thead>
                 <tbody className="divide-y divide-brand-border/60">{query.data?.rows.map(row => <tr key={row.id} className="align-top transition-colors hover:bg-brand-surface-high/25">
                     <td className="whitespace-nowrap px-3 py-3.5 font-mono text-sm font-black">
-                        <Link to={{pathname: `/reports/pallets/${encodeURIComponent(row.pallet_id)}/history`, search}}
+                        <Link {...palletHistoryDestination('reports', row.pallet_id, search)}
                             aria-label={t('reports_open_history', {id: row.pallet_id})}
                             className="inline-flex items-center gap-1.5 rounded-sm text-brand-accent underline underline-offset-4 hover:text-brand-text">
                             {row.pallet_id}<ArrowRight size={13} aria-hidden="true"/>

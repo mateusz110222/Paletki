@@ -26,10 +26,14 @@ class RouteErrorBoundary extends Component<{children: ReactNode}, {failed: boole
     render() {return this.state.failed ? <ViewLoadError/> : this.props.children;}
 }
 
-export function ViewBoundary({children}: {children: ReactNode}) {
+export function ViewBoundary({children, animate = false}: {children: ReactNode; animate?: boolean}) {
     const {pathname} = useLocation();
     const scope = useMemo(() => ({}), [pathname]);
     return <BundleLoadScope value={scope}>
-        <RouteErrorBoundary key={pathname}><Suspense fallback={<ViewLoading/>}>{children}</Suspense></RouteErrorBoundary>
+        <RouteErrorBoundary key={pathname}>
+            <Suspense fallback={<ViewLoading/>}>
+                {animate ? <div className="view-enter">{children}</div> : children}
+            </Suspense>
+        </RouteErrorBoundary>
     </BundleLoadScope>;
 }

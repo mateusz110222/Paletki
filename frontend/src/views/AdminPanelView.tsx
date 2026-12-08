@@ -114,7 +114,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
     });
 
     return (
-        <div className="space-y-3 sm:space-y-4 xl:space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-300" id="admin-panel-container">
+        <div className="space-y-3 sm:space-y-4 xl:space-y-6" id="admin-panel-container">
             {/* Quick Stats & Actions */}
             <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4 xl:gap-5">
                 {/* Available Card */}

@@ -1,10 +1,10 @@
 import {api, APIError, Header} from "encore.dev/api";
-import {config} from "../config";
 import {requireLabUser} from "../shared/authorization";
 import {t} from "../shared/i18n";
 import {normalizePalletId} from "../shared/validation";
 import {db} from "./db";
 import {validReportDate} from "./reports";
+import {readGlobalStrainBlocking} from "./strain-blocking";
 
 export type StrainStatus = "missing" | "expired" | "due_soon" | "current";
 
@@ -46,7 +46,7 @@ export const GetStrainPallets = api(
             FROM pallet_strain_status
             ORDER BY due_on NULLS FIRST, pallet_id
         `;
-        return {pallets, today: today!.today, blocking: config.fis.strainBlocking};
+        return {pallets, today: today!.today, blocking: await readGlobalStrainBlocking()};
     },
 );
 
