@@ -854,6 +854,24 @@ suite('operator reports and reporting against isolated PostgreSQL', () => {
         state.auth = operator;
         await expect(GetReportAuthors()).rejects.toThrow();
     });
+    it('matches legacy site suffixes in report filters and keeps the original audit authors', async () => {
+        await state.pool!.query(`INSERT INTO pallet_audit_logs(pallet_id,operator_id,previous_status,new_status,description,timestamp) VALUES
+            ('PAL-01','Kowalski, Łukasz','Active','Active','Current name','2026-10-12T05:00:00Z'),
+            ('PAL-01','Kowalski, Łukasz (Blonie)','Active','Active','Legacy Błonie','2026-10-12T06:00:00Z'),
+            ('PAL-01','Kowalski, Łukasz (Warsaw)','Active','Active','Legacy Warsaw','2026-10-12T07:00:00Z'),
+            ('PAL-01','Kowalski, Łukasz II','Active','Active','Different author','2026-10-12T08:00:00Z')`);
+        const {authors} = await GetReportAuthors();
+        expect(authors.sort()).toEqual(['IT A', 'Kowalski, Łukasz', 'Kowalski, Łukasz II'].sort());
+        const filters = {mode: 'history' as const, author: ['Kowalski, Łukasz']};
+        const first = await GetReports({...filters, limit: 1});
+        expect(first.total_count).toBe(3);
+        expect(first.rows.map(row => row.operator)).toEqual(['Kowalski, Łukasz (Warsaw)']);
+        const next = await GetReports({...filters,
+            before_timestamp: first.next_before_timestamp, before_id: first.next_before_id});
+        expect(next.rows.map(row => row.operator)).toEqual(['Kowalski, Łukasz (Blonie)', 'Kowalski, Łukasz']);
+        const oldLink = await GetReports({...filters, author: ['Kowalski, Łukasz (Blonie)']});
+        expect(oldLink.total_count).toBe(3);
+    });
     it('links historical Blocked badges to the reason for the matching block', async () => {
         state.auth = itUser;
         await UpdatePallet({pallet_id: 'PAL-01', status: 'Blocked', block_reason: 'First inspection'});
