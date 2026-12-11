@@ -86,6 +86,18 @@ function optionalFileEnv(name: string): Buffer | undefined {
     }
 }
 
+function optionalSecretEnv(name: string): string {
+    const filePath = process.env[`${name}_FILE`]?.trim();
+    if (filePath) {
+        try {
+            return readFileSync(resolve(filePath), "utf8").trim();
+        } catch (error) {
+            throw new Error(`Cannot read file configured by ${name}_FILE: ${filePath}`, {cause: error});
+        }
+    }
+    return process.env[name]?.trim() ?? "";
+}
+
 function ldapCertificateAuthorities(): Array<string | Buffer> {
     const customCertificate = optionalFileEnv("LDAP_CA_CERT_PATH");
     const tlsWithSystemCertificates = tls as typeof tls & {
@@ -156,6 +168,9 @@ export const config = Object.freeze({
         allowLegacyServerCertificate: booleanEnv("LDAP_TLS_ALLOW_LEGACY_SERVER_CERT"),
         skipHostnameVerification: optionalBooleanEnv("LDAP_TLS_SKIP_HOSTNAME_VERIFICATION", true),
         ca: ldapCertificateAuthorities(),
+        lookupBindUser: process.env.LDAP_LOOKUP_BIND_USER?.trim() ?? "",
+        lookupBindPassword: optionalSecretEnv("LDAP_LOOKUP_BIND_PASSWORD"),
+        lookupApiToken: optionalSecretEnv("LDAP_LOOKUP_API_TOKEN"),
     }),
     fis: Object.freeze({
         router1Url: requiredEnv("FIS1_ROUTER_URL"),

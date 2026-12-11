@@ -2,13 +2,19 @@ import {describe, expect, it, vi} from "vitest";
 import {InvalidCredentialsError, SizeLimitExceededError, TimeLimitExceededError, UnavailableError} from "ldapts";
 import {
     authenticateLdapUser,
+    buildDirectorySearchFilter,
+    buildUserIdsLookupFilter,
     buildUserSearchFilter,
     classifyLdapError,
     InvalidLdapLoginError,
     LdapClient,
     LdapProfileAmbiguousError,
     LdapProfileNotFoundError,
+    lookupLdapUsersByIds,
+    mapDirectoryEntry,
+    normalizeBindUser,
     parseLdapLogin,
+    searchLdapUsers,
     withLdapClient,
 } from "./ldap";
 
@@ -141,6 +147,75 @@ describe("LDAP error classification", () => {
 
     it("recognizes network errors by their stable error code", () => {
         expect(classifyLdapError(Object.assign(new Error("socket"), {code: "ETIMEDOUT"}))).toBe("timeout");
+        expect(classifyLdapError(new Error("SearchRequest: Operation timed out"))).toBe("timeout");
         expect(classifyLdapError(Object.assign(new Error("socket"), {code: "ECONNREFUSED"}))).toBe("unavailable");
+    });
+});
+
+describe("LDAP directory search and lookup", () => {
+    it("normalizes service bind accounts without altering DN, UPN, or DOMAIN\\user", () => {
+        expect(normalizeBindUser("svc_lookup", "example.com")).toBe("svc_lookup@example.com");
+        expect(normalizeBindUser("svc_lookup@example.com", "example.com")).toBe("svc_lookup@example.com");
+        expect(normalizeBindUser("DOMAIN\\svc_lookup", "example.com")).toBe("DOMAIN\\svc_lookup");
+        expect(normalizeBindUser("CN=svc,DC=example,DC=com", "example.com")).toBe("CN=svc,DC=example,DC=com");
+    });
+
+    it("escapes search queries and userIds lists", () => {
+        expect(buildDirectorySearchFilter("jan*(kowalski)")).toBe(
+            "(&(objectCategory=person)(objectClass=user)(anr=jan\\2a\\28kowalski\\29))",
+        );
+        expect(buildUserIdsLookupFilter([" jkowalski ", "a*b"])).toBe(
+            "(&(objectCategory=person)(objectClass=user)(|(sAMAccountName=jkowalski)(sAMAccountName=a\\2ab)))",
+        );
+    });
+
+    it("maps directory entries and falls back to sn/givenName and department", () => {
+        expect(mapDirectoryEntry({
+            dn: "CN=A",
+            sAMAccountName: "anowak",
+            givenName: "Anna",
+            sn: "Nowak",
+            title: "Engineer",
+            department: "IT",
+            telephoneNumber: "123",
+            mail: "anna@example.com",
+        })).toEqual({
+            userId: "anowak",
+            name: "Nowak, Anna",
+            jobTitle: "Engineer",
+            division: "IT",
+            telephone: "123",
+            email: "anna@example.com",
+        });
+    });
+
+    it("searches, filters missing sAMAccountName, and sorts alphabetically", async () => {
+        const client = mockClient([
+            {dn: "CN=1", cn: "Zofia", sAMAccountName: "zofia", mail: "z@example.com"},
+            {dn: "CN=2", cn: "NoId"},
+            {dn: "CN=3", cn: "Adam", sAMAccountName: "adam", company: "Plant", title: "Lead"},
+        ]);
+
+        const users = await searchLdapUsers(
+            client, "svc@example.com", "pw", "ad", "DC=example,DC=com", 5000, 50,
+        );
+        expect(client.bind).toHaveBeenCalledWith("svc@example.com", "pw");
+        expect(users.map((u) => u.userId)).toEqual(["adam", "zofia"]);
+    });
+
+    it("batches lookup requests in chunks of 50 after one bind", async () => {
+        const searchMock = vi.fn().mockResolvedValue({searchEntries: [], searchReferences: []});
+        const client = {
+            bind: vi.fn().mockResolvedValue(undefined),
+            search: searchMock,
+            unbind: vi.fn().mockResolvedValue(undefined),
+        } as unknown as LdapClient;
+
+        const ids = Array.from({length: 105}, (_, i) => `u${i}`);
+        ids.push("u0", "  ");
+        await lookupLdapUsersByIds(client, "svc@example.com", "pw", ids, "DC=example,DC=com", 5000);
+
+        expect(client.bind).toHaveBeenCalledTimes(1);
+        expect(searchMock).toHaveBeenCalledTimes(3);
     });
 });

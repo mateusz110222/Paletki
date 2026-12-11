@@ -20,6 +20,15 @@ export interface LdapUserProfile {
     username: string;
 }
 
+export interface LdapDirectoryUser {
+    userId: string;
+    name: string;
+    jobTitle: string;
+    division: string;
+    telephone: string;
+    email: string;
+}
+
 export type LdapClient = Pick<Client, "bind" | "search" | "unbind">;
 
 export type InvalidLdapLoginReason = "invalid_format" | "mixed_formats" | "invalid_domain_login" | "invalid_upn";
@@ -156,6 +165,124 @@ export async function authenticateLdapUser(
     };
 }
 
+const DIRECTORY_ATTRIBUTES = [
+    "sAMAccountName",
+    "cn",
+    "givenName",
+    "sn",
+    "displayName",
+    "title",
+    "company",
+    "department",
+    "telephoneNumber",
+    "mail",
+];
+
+const LOOKUP_CHUNK_SIZE = 50;
+
+export function normalizeBindUser(bindUser: string, loginDomain: string): string {
+    const trimmed = bindUser.trim();
+    if (!trimmed) return "";
+    if (trimmed.includes("=") || trimmed.includes("\\") || trimmed.includes("@")) {
+        return trimmed;
+    }
+    return `${trimmed}@${loginDomain}`;
+}
+
+export function buildDirectorySearchFilter(query: string): string {
+    const escaped = escapeLdapFilterValue(query.trim());
+    return `(&(objectCategory=person)(objectClass=user)(anr=${escaped}))`;
+}
+
+export function buildUserIdsLookupFilter(userIds: string[]): string {
+    const clauses = userIds
+        .map((id) => id.trim())
+        .filter(Boolean)
+        .map((id) => `(sAMAccountName=${escapeLdapFilterValue(id)})`);
+    return `(&(objectCategory=person)(objectClass=user)(|${clauses.join("")}))`;
+}
+
+export function mapDirectoryEntry(entry: Entry): LdapDirectoryUser {
+    const userId = attributeValue(entry, "sAMAccountName").trim();
+    const cn = attributeValue(entry, "cn").trim();
+    const givenName = attributeValue(entry, "givenName").trim();
+    const surname = attributeValue(entry, "sn").trim();
+    const displayName = attributeValue(entry, "displayName").trim();
+    const name = cn || (givenName && surname ? `${surname}, ${givenName}` : displayName || userId);
+    const division = attributeValue(entry, "company").trim() || attributeValue(entry, "department").trim();
+
+    return {
+        userId,
+        name,
+        jobTitle: attributeValue(entry, "title").trim(),
+        division,
+        telephone: attributeValue(entry, "telephoneNumber").trim(),
+        email: attributeValue(entry, "mail").trim(),
+    };
+}
+
+export async function searchLdapUsers(
+    client: LdapClient,
+    bindUser: string,
+    bindPassword: string,
+    query: string,
+    searchBase: string,
+    timeoutMs: number,
+    limit = 100,
+): Promise<LdapDirectoryUser[]> {
+    await client.bind(bindUser, bindPassword);
+
+    const {searchEntries} = await client.search(searchBase, {
+        scope: "sub",
+        filter: buildDirectorySearchFilter(query),
+        attributes: DIRECTORY_ATTRIBUTES,
+        sizeLimit: limit,
+        timeLimit: Math.max(1, Math.ceil(timeoutMs / 1000)),
+    });
+
+    return searchEntries
+        .map(mapDirectoryEntry)
+        .filter((user) => user.userId !== "")
+        .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+}
+
+export async function lookupLdapUsersByIds(
+    client: LdapClient,
+    bindUser: string,
+    bindPassword: string,
+    userIds: string[],
+    searchBase: string,
+    timeoutMs: number,
+): Promise<LdapDirectoryUser[]> {
+    const uniqueIds = [...new Set(userIds.map((id) => id.trim()).filter(Boolean))];
+    if (uniqueIds.length === 0) return [];
+
+    await client.bind(bindUser, bindPassword);
+
+    const timeLimit = Math.max(1, Math.ceil(timeoutMs / 1000));
+    const byId = new Map<string, LdapDirectoryUser>();
+
+    for (let index = 0; index < uniqueIds.length; index += LOOKUP_CHUNK_SIZE) {
+        const chunk = uniqueIds.slice(index, index + LOOKUP_CHUNK_SIZE);
+        const {searchEntries} = await client.search(searchBase, {
+            scope: "sub",
+            filter: buildUserIdsLookupFilter(chunk),
+            attributes: DIRECTORY_ATTRIBUTES,
+            sizeLimit: chunk.length,
+            timeLimit,
+        });
+
+        for (const entry of searchEntries) {
+            const user = mapDirectoryEntry(entry);
+            if (user.userId) {
+                byId.set(user.userId.toLowerCase(), user);
+            }
+        }
+    }
+
+    return [...byId.values()];
+}
+
 export async function withLdapClient<T>(client: LdapClient, operation: () => Promise<T>): Promise<T> {
     try {
         return await operation();
@@ -185,6 +312,7 @@ export function classifyLdapError(error: unknown): LdapErrorKind {
         : "";
 
     if (code === "ETIMEDOUT") return "timeout";
+    if (error instanceof Error && /timed out/i.test(error.message)) return "timeout";
     if (["ECONNREFUSED", "ECONNRESET", "ENOTFOUND", "EHOSTUNREACH", "ENETUNREACH"].includes(code)) {
         return "unavailable";
     }
