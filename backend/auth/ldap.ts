@@ -32,12 +32,6 @@ export interface LdapDirectoryUser {
 
 export type LdapClient = Pick<Client, "bind" | "search" | "unbind">;
 
-export interface LdapSearchTimings {
-    connectMs?: number;
-    connectAndBindMs?: number;
-    searchMs?: number;
-}
-
 export type InvalidLdapLoginReason = "invalid_format" | "mixed_formats" | "invalid_domain_login" | "invalid_upn";
 
 export class InvalidLdapLoginError extends Error {
@@ -229,19 +223,13 @@ export function mapDirectoryEntry(entry: Entry): LdapDirectoryUser {
 }
 
 export async function searchLdapUsers(
-    client: LdapClient,
-    bindUser: string,
-    bindPassword: string,
+    client: Pick<LdapClient, "search">,
     query: string,
     searchBase: string,
     timeoutMs: number,
     limit = 100,
-    timings?: LdapSearchTimings,
+    onSearch?: (durationMs: number) => void,
 ): Promise<LdapDirectoryUser[]> {
-    const bindStartedAt = performance.now();
-    await client.bind(bindUser, bindPassword);
-    if (timings) timings.connectAndBindMs = performance.now() - bindStartedAt;
-
     const searchStartedAt = performance.now();
     const {searchEntries} = await client.search(searchBase, {
         scope: "sub",
@@ -250,7 +238,7 @@ export async function searchLdapUsers(
         sizeLimit: limit,
         timeLimit: Math.max(1, Math.ceil(timeoutMs / 1000)),
     });
-    if (timings) timings.searchMs = performance.now() - searchStartedAt;
+    onSearch?.(performance.now() - searchStartedAt);
 
     return searchEntries
         .map(mapDirectoryEntry)
@@ -259,17 +247,13 @@ export async function searchLdapUsers(
 }
 
 export async function lookupLdapUsersByIds(
-    client: LdapClient,
-    bindUser: string,
-    bindPassword: string,
+    client: Pick<LdapClient, "search">,
     userIds: string[],
     searchBase: string,
     timeoutMs: number,
 ): Promise<LdapDirectoryUser[]> {
     const uniqueIds = [...new Set(userIds.map((id) => id.trim()).filter(Boolean))];
     if (uniqueIds.length === 0) return [];
-
-    await client.bind(bindUser, bindPassword);
 
     const timeLimit = Math.max(1, Math.ceil(timeoutMs / 1000));
     const byId = new Map<string, LdapDirectoryUser>();

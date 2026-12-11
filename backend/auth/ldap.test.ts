@@ -197,13 +197,12 @@ describe("LDAP directory search and lookup", () => {
         ]);
 
         const users = await searchLdapUsers(
-            client, "svc@example.com", "pw", "ad", "DC=example,DC=com", 5000, 50,
+            client, "ad", "DC=example,DC=com", 5000, 50,
         );
-        expect(client.bind).toHaveBeenCalledWith("svc@example.com", "pw");
         expect(users.map((u) => u.userId)).toEqual(["adam", "zofia"]);
     });
 
-    it("batches lookup requests in chunks of 50 after one bind", async () => {
+    it("batches lookup requests in chunks of 50 using the supplied connection", async () => {
         const searchMock = vi.fn().mockResolvedValue({searchEntries: [], searchReferences: []});
         const client = {
             bind: vi.fn().mockResolvedValue(undefined),
@@ -213,9 +212,8 @@ describe("LDAP directory search and lookup", () => {
 
         const ids = Array.from({length: 105}, (_, i) => `u${i}`);
         ids.push("u0", "  ");
-        await lookupLdapUsersByIds(client, "svc@example.com", "pw", ids, "DC=example,DC=com", 5000);
+        await lookupLdapUsersByIds(client, ids, "DC=example,DC=com", 5000);
 
-        expect(client.bind).toHaveBeenCalledTimes(1);
         expect(searchMock).toHaveBeenCalledTimes(3);
     });
 });

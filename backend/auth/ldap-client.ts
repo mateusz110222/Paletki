@@ -1,10 +1,23 @@
 import {Client} from 'ldapts';
+import {connect as connectTcp, type Socket} from 'node:net';
 import {performance} from 'node:perf_hooks';
 import {connect, type TLSSocket} from 'node:tls';
 import {config} from '../config';
 import {ldapCompatibilityTlsOptions} from './ldap-tls-options';
 
-export function createLdapClient(onSecureConnection?: (durationMs: number) => void): Client {
+export class LdapConnectionClosedError extends Error {
+    readonly code = "ECONNRESET";
+}
+
+export function createLdapClient(onConnection?: (durationMs: number) => void): Client {
+    let opened = false;
+    function startConnection(): number {
+        // A directory lease must never reconnect and run a search without a new bind.
+        if (opened) throw new LdapConnectionClosedError("LDAP connection closed");
+        opened = true;
+        return performance.now();
+    }
+
     return new Client({
         url: config.ldap.url,
         tlsOptions: {
@@ -17,11 +30,17 @@ export function createLdapClient(onSecureConnection?: (durationMs: number) => vo
         },
         timeout: config.ldap.timeoutMs,
         connectTimeout: config.ldap.connectTimeoutMs,
-        ...(onSecureConnection ? {
+        ...(onConnection ? {
             createSecureConnection: (...args: unknown[]): TLSSocket => {
-                const startedAt = performance.now();
+                const startedAt = startConnection();
                 const socket: TLSSocket = Reflect.apply(connect, undefined, args);
-                socket.once("secureConnect", () => onSecureConnection(performance.now() - startedAt));
+                socket.once("secureConnect", () => onConnection(performance.now() - startedAt));
+                return socket;
+            },
+            createConnection: (...args: unknown[]): Socket => {
+                const startedAt = startConnection();
+                const socket: Socket = Reflect.apply(connectTcp, undefined, args);
+                socket.once("connect", () => onConnection(performance.now() - startedAt));
                 return socket;
             },
         } : {}),

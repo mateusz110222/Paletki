@@ -44,8 +44,8 @@ vi.mock("../config", () => ({
     },
 }));
 
-vi.mock("./ldap-client", () => ({
-    createLdapClient: vi.fn(() => ({})),
+vi.mock("./ldap-directory-connection", () => ({
+    withDirectoryConnection: vi.fn((_user: string, _password: string, operation: (client: unknown) => unknown) => operation({})),
 }));
 
 vi.mock("./ldap", async (importOriginal) => {
@@ -54,7 +54,6 @@ vi.mock("./ldap", async (importOriginal) => {
         ...actual,
         searchLdapUsers: mocks.searchLdapUsers,
         lookupLdapUsersByIds: mocks.lookupLdapUsersByIds,
-        withLdapClient: (_client: unknown, op: () => unknown) => op(),
     };
 });
 
@@ -115,13 +114,11 @@ describe("LDAP directory endpoints", () => {
         expect(result).toEqual({status: true, users: expectedUsers});
         expect(mocks.searchLdapUsers).toHaveBeenCalledWith(
             expect.anything(),
-            "svc_lookup@example.com",
-            "secret-password",
             "jan",
             "DC=example,DC=com",
             5000,
             250,
-            expect.any(Object),
+            expect.any(Function),
         );
     });
 
@@ -139,8 +136,6 @@ describe("LDAP directory endpoints", () => {
         expect(result).toEqual({status: true, users: []});
         expect(mocks.lookupLdapUsersByIds).toHaveBeenCalledWith(
             expect.anything(),
-            "svc_lookup@example.com",
-            "secret-password",
             ["jkowalski"],
             "DC=example,DC=com",
             5000,

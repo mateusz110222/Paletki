@@ -3,15 +3,13 @@ import {performance} from "node:perf_hooks";
 import {api, APIError, type Header} from "encore.dev/api";
 import {SizeLimitExceededError} from "ldapts";
 import {config} from "../config";
-import {createLdapClient} from "./ldap-client";
+import {type LdapDirectoryConnectionTimings, withDirectoryConnection} from "./ldap-directory-connection";
 import {
     classifyLdapError,
     type LdapDirectoryUser,
-    type LdapSearchTimings,
     lookupLdapUsersByIds,
     normalizeBindUser,
     searchLdapUsers,
-    withLdapClient,
 } from "./ldap";
 
 interface DirectoryAuthHeaders {
@@ -102,27 +100,28 @@ export const LdapDirectorySearch = api(
             ? Math.min(MAX_SEARCH_LIMIT, Math.max(1, Math.trunc(requestedLimit)))
             : DEFAULT_SEARCH_LIMIT;
 
-        const timings: LdapSearchTimings = {};
-        const client = createLdapClient((durationMs) => { timings.connectMs = durationMs; });
+        const timings: LdapDirectoryConnectionTimings = {connectionMode: "new", connectMs: 0, connectAndBindMs: 0};
+        let searchMs: number | undefined;
         try {
-            const users = await withLdapClient(client, () => searchLdapUsers(
-                client,
+            const users = await withDirectoryConnection(
                 bindUser,
                 bindPassword,
-                query,
-                config.ldap.searchBase,
-                config.ldap.timeoutMs,
-                limit,
+                (client) => searchLdapUsers(
+                    client,
+                    query,
+                    config.ldap.searchBase,
+                    config.ldap.timeoutMs,
+                    limit,
+                    (durationMs) => { searchMs = durationMs; },
+                ),
                 timings,
-            ));
+            );
             const handlerMs = performance.now() - startedAt;
-            const {connectMs, connectAndBindMs, searchMs} = timings;
+            const {connectMs, connectAndBindMs} = timings;
             console.info(JSON.stringify({
                 event: "ldap_directory_search_timing",
-                connectMs,
-                connectAndBindMs,
-                bindMs: connectMs !== undefined && connectAndBindMs !== undefined
-                    ? connectAndBindMs - connectMs : undefined,
+                ...timings,
+                bindMs: connectAndBindMs - connectMs,
                 searchMs,
                 handlerMs,
             }));
@@ -150,16 +149,14 @@ export const LdapDirectoryLookup = api(
             throw APIError.invalidArgument(`userIds must contain between 1 and ${MAX_LOOKUP_IDS} non-empty items.`);
         }
 
-        const client = createLdapClient();
+        const timings: LdapDirectoryConnectionTimings = {connectionMode: "new", connectMs: 0, connectAndBindMs: 0};
         try {
-            const users = await withLdapClient(client, () => lookupLdapUsersByIds(
-                client,
+            const users = await withDirectoryConnection(
                 bindUser,
                 bindPassword,
-                userIds,
-                config.ldap.searchBase,
-                config.ldap.timeoutMs,
-            ));
+                (client) => lookupLdapUsersByIds(client, userIds, config.ldap.searchBase, config.ldap.timeoutMs),
+                timings,
+            );
             return {status: true, users};
         } catch (error) {
             rethrowLdapError(error);
