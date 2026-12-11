@@ -5,6 +5,7 @@ import {
     UnavailableError,
 } from "ldapts";
 import type {Client, Entry} from "ldapts";
+import {performance} from "node:perf_hooks";
 
 const MAX_LOGIN_LENGTH = 256;
 
@@ -30,6 +31,12 @@ export interface LdapDirectoryUser {
 }
 
 export type LdapClient = Pick<Client, "bind" | "search" | "unbind">;
+
+export interface LdapSearchTimings {
+    connectMs?: number;
+    connectAndBindMs?: number;
+    searchMs?: number;
+}
 
 export type InvalidLdapLoginReason = "invalid_format" | "mixed_formats" | "invalid_domain_login" | "invalid_upn";
 
@@ -229,9 +236,13 @@ export async function searchLdapUsers(
     searchBase: string,
     timeoutMs: number,
     limit = 100,
+    timings?: LdapSearchTimings,
 ): Promise<LdapDirectoryUser[]> {
+    const bindStartedAt = performance.now();
     await client.bind(bindUser, bindPassword);
+    if (timings) timings.connectAndBindMs = performance.now() - bindStartedAt;
 
+    const searchStartedAt = performance.now();
     const {searchEntries} = await client.search(searchBase, {
         scope: "sub",
         filter: buildDirectorySearchFilter(query),
@@ -239,6 +250,7 @@ export async function searchLdapUsers(
         sizeLimit: limit,
         timeLimit: Math.max(1, Math.ceil(timeoutMs / 1000)),
     });
+    if (timings) timings.searchMs = performance.now() - searchStartedAt;
 
     return searchEntries
         .map(mapDirectoryEntry)

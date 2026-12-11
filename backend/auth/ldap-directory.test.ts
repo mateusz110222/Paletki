@@ -121,6 +121,7 @@ describe("LDAP directory endpoints", () => {
             "DC=example,DC=com",
             5000,
             250,
+            expect.any(Object),
         );
     });
 

@@ -1,4 +1,5 @@
 import {timingSafeEqual} from "node:crypto";
+import {performance} from "node:perf_hooks";
 import {api, APIError, type Header} from "encore.dev/api";
 import {SizeLimitExceededError} from "ldapts";
 import {config} from "../config";
@@ -6,6 +7,7 @@ import {createLdapClient} from "./ldap-client";
 import {
     classifyLdapError,
     type LdapDirectoryUser,
+    type LdapSearchTimings,
     lookupLdapUsersByIds,
     normalizeBindUser,
     searchLdapUsers,
@@ -88,6 +90,7 @@ function rethrowLdapError(error: unknown): never {
 export const LdapDirectorySearch = api(
     {method: "POST", path: "/auth/ldap/search", expose: true, sensitive: true},
     async (params: LdapDirectorySearchRequest): Promise<LdapDirectoryResponse> => {
+        const startedAt = performance.now();
         const {bindUser, bindPassword} = requireDirectoryConfig(params);
         const query = params.query?.trim() ?? "";
         if (query.length < 2 || query.length > MAX_QUERY_LENGTH) {
@@ -99,7 +102,8 @@ export const LdapDirectorySearch = api(
             ? Math.min(MAX_SEARCH_LIMIT, Math.max(1, Math.trunc(requestedLimit)))
             : DEFAULT_SEARCH_LIMIT;
 
-        const client = createLdapClient();
+        const timings: LdapSearchTimings = {};
+        const client = createLdapClient((durationMs) => { timings.connectMs = durationMs; });
         try {
             const users = await withLdapClient(client, () => searchLdapUsers(
                 client,
@@ -109,7 +113,19 @@ export const LdapDirectorySearch = api(
                 config.ldap.searchBase,
                 config.ldap.timeoutMs,
                 limit,
+                timings,
             ));
+            const handlerMs = performance.now() - startedAt;
+            const {connectMs, connectAndBindMs, searchMs} = timings;
+            console.info(JSON.stringify({
+                event: "ldap_directory_search_timing",
+                connectMs,
+                connectAndBindMs,
+                bindMs: connectMs !== undefined && connectAndBindMs !== undefined
+                    ? connectAndBindMs - connectMs : undefined,
+                searchMs,
+                handlerMs,
+            }));
             return {status: true, users};
         } catch (error) {
             rethrowLdapError(error);
