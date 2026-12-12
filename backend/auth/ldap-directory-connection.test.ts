@@ -4,6 +4,7 @@ vi.mock("./ldap-client", () => ({
     createLdapClient: vi.fn(),
     LdapConnectionClosedError: class extends Error {},
 }));
+vi.mock("../config", () => ({config: {ldap: {url: "ldaps://primary.example"}}}));
 
 import {createLdapClient, LdapConnectionClosedError} from "./ldap-client";
 import {type LdapDirectoryConnectionTimings, withDirectoryConnection} from "./ldap-directory-connection";

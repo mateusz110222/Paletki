@@ -19,6 +19,7 @@ import {getFisGroups} from "./fis-groups";
 import {apacsDbPassword} from "./secrets";
 import {findActiveCardOperator} from "./apacs";
 import {createLdapClient} from "./ldap-client";
+import {withLdapEndpoint} from "./ldap-endpoint";
 import type {AuthData} from "../shared/auth-data";
 import {palletsDatabase as db} from "../shared/persistence";
 
@@ -149,22 +150,24 @@ export const Login = api(
         let connectMs: number | undefined;
         let tlsMs: number | undefined;
         let connectAndBindMs: number | undefined;
-        const client = createLdapClient((durationMs, handshakeMs) => {
-            connectMs = durationMs;
-            tlsMs = handshakeMs;
-        });
-
         let userData: LdapUserProfile;
         try {
-            userData = await withLdapClient(client, () => authenticateLdapUser(
-                client,
-                identity,
-                normalizedLogin,
-                password,
-                config.ldap.searchBase,
-                config.ldap.timeoutMs,
-                (durationMs) => { connectAndBindMs = durationMs; },
-            ));
+            userData = await withLdapEndpoint((url, markConnected) => {
+                const client = createLdapClient((durationMs, handshakeMs) => {
+                    markConnected();
+                    connectMs = durationMs;
+                    tlsMs = handshakeMs;
+                }, url);
+                return withLdapClient(client, () => authenticateLdapUser(
+                    client,
+                    identity,
+                    normalizedLogin,
+                    password,
+                    config.ldap.searchBase,
+                    config.ldap.timeoutMs,
+                    (durationMs) => { connectAndBindMs = durationMs; },
+                ));
+            });
         } catch (error) {
             const errorKind = classifyLdapError(error);
 

@@ -2,6 +2,7 @@ import {performance} from "node:perf_hooks";
 import type {Client} from "ldapts";
 import {createLdapClient, LdapConnectionClosedError} from "./ldap-client";
 import {classifyLdapError} from "./ldap";
+import {withLdapEndpoint} from "./ldap-endpoint";
 
 const IDLE_TIMEOUT_MS = 60_000;
 const MAX_CONNECTION_AGE_MS = 10 * 60_000;
@@ -69,16 +70,21 @@ export async function withDirectoryConnection<T>(
         }
     }
 
-    const client = createLdapClient((durationMs) => { timings.connectMs = durationMs; });
-    const openedAt = performance.now();
-    let stored = false;
-    try {
-        await client.bind(bindUser, bindPassword);
-        timings.connectAndBindMs = performance.now() - openedAt;
-        const result = await operation(client);
-        stored = keepIdle({client, openedAt});
-        return result;
-    } finally {
-        if (!stored) await close(client);
-    }
+    return withLdapEndpoint(async (url, markConnected) => {
+        const client = createLdapClient((durationMs) => {
+            markConnected();
+            timings.connectMs = durationMs;
+        }, url);
+        const openedAt = performance.now();
+        let stored = false;
+        try {
+            await client.bind(bindUser, bindPassword);
+            timings.connectAndBindMs = performance.now() - openedAt;
+            const result = await operation(client);
+            stored = keepIdle({client, openedAt});
+            return result;
+        } finally {
+            if (!stored) await close(client);
+        }
+    });
 }

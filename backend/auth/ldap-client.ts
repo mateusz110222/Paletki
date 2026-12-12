@@ -9,7 +9,7 @@ export class LdapConnectionClosedError extends Error {
     readonly code = "ECONNRESET";
 }
 
-export function createLdapClient(onConnection?: (durationMs: number, tlsMs?: number) => void): Client {
+export function createLdapClient(onConnection?: (durationMs: number, tlsMs?: number) => void, url = config.ldap.url): Client {
     let opened = false;
     function startConnection(): number {
         // A directory lease must never reconnect and run a search without a new bind.
@@ -19,7 +19,7 @@ export function createLdapClient(onConnection?: (durationMs: number, tlsMs?: num
     }
 
     return new Client({
-        url: config.ldap.url,
+        url,
         tlsOptions: {
             rejectUnauthorized: config.ldap.rejectUnauthorized,
             ...(config.ldap.ca ? {ca: config.ldap.ca} : {}),

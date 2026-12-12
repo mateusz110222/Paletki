@@ -112,33 +112,34 @@ function ldapCertificateAuthorities(): Array<string | Buffer> {
     ];
 }
 
-function ldapUrlEnv(): string {
-    const value = requiredEnv("LDAP_URL");
+function validateLdapUrl(name: string, value: string): string {
     let url: URL;
 
     try {
         url = new URL(value);
     } catch {
-        throw new Error("LDAP_URL must be a valid LDAP URL");
+        throw new Error(`${name} must be a valid LDAP URL`);
     }
 
     if (url.protocol !== "ldap:" && url.protocol !== "ldaps:") {
-        throw new Error("LDAP_URL must use ldap:// or ldaps://");
+        throw new Error(`${name} must use ldap:// or ldaps://`);
     }
     if (url.username || url.password || !["", "/"].includes(url.pathname) || url.search || url.hash) {
-        throw new Error("LDAP_URL may only contain the protocol, host, and port");
+        throw new Error(`${name} may only contain the protocol, host, and port`);
+    }
+    if (process.env.ENCORE_ENV === "production" && url.protocol !== "ldaps:") {
+        throw new Error(`Production ${name} must use ldaps://`);
     }
 
     return value;
 }
 
-const ldapUrl = ldapUrlEnv();
+const ldapUrl = validateLdapUrl("LDAP_URL", requiredEnv("LDAP_URL"));
+const ldapFallback = process.env.LDAP_FALLBACK_URL?.trim();
+const ldapFallbackUrl = ldapFallback ? validateLdapUrl("LDAP_FALLBACK_URL", ldapFallback) : undefined;
 const ldapRejectUnauthorized = booleanEnv("LDAP_TLS_REJECT_UNAUTHORIZED");
 
 if (process.env.ENCORE_ENV === "production") {
-    if (!ldapUrl.toLowerCase().startsWith("ldaps://")) {
-        throw new Error("Production LDAP_URL must use ldaps://");
-    }
     if (!ldapRejectUnauthorized) {
         throw new Error("LDAP_TLS_REJECT_UNAUTHORIZED must be true in production");
     }
@@ -160,6 +161,7 @@ export const config = Object.freeze({
     }),
     ldap: Object.freeze({
         url: ldapUrl,
+        fallbackUrl: ldapFallbackUrl,
         loginDomain: requiredEnv("LDAP_LOGIN_DOMAIN"),
         searchBase: requiredEnv("LDAP_SEARCH_BASE"),
         timeoutMs: positiveIntegerEnv("LDAP_TIMEOUT_MS"),
