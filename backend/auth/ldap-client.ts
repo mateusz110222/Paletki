@@ -9,7 +9,7 @@ export class LdapConnectionClosedError extends Error {
     readonly code = "ECONNRESET";
 }
 
-export function createLdapClient(onConnection?: (durationMs: number) => void): Client {
+export function createLdapClient(onConnection?: (durationMs: number, tlsMs?: number) => void): Client {
     let opened = false;
     function startConnection(): number {
         // A directory lease must never reconnect and run a search without a new bind.
@@ -34,7 +34,12 @@ export function createLdapClient(onConnection?: (durationMs: number) => void): C
             createSecureConnection: (...args: unknown[]): TLSSocket => {
                 const startedAt = startConnection();
                 const socket: TLSSocket = Reflect.apply(connect, undefined, args);
-                socket.once("secureConnect", () => onConnection(performance.now() - startedAt));
+                let tcpConnectedAt: number | undefined;
+                socket.once("connect", () => { tcpConnectedAt = performance.now(); });
+                socket.once("secureConnect", () => {
+                    const securedAt = performance.now();
+                    onConnection(securedAt - startedAt, tcpConnectedAt === undefined ? undefined : securedAt - tcpConnectedAt);
+                });
                 return socket;
             },
             createConnection: (...args: unknown[]): Socket => {

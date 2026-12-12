@@ -1,4 +1,5 @@
 import {api, APIError, Gateway, Header} from "encore.dev/api";
+import {performance} from "node:perf_hooks";
 import {authHandler} from "encore.dev/auth";
 import {getAuthData} from "~encore/auth";
 import {LoginResponse, UserData} from "../shared/types";
@@ -126,6 +127,7 @@ export const gateway = new Gateway({authHandler: authentication});
 export const Login = api(
     {method: "POST", path: "/auth/login", expose: true, sensitive: true},
     async (params: LoginRequest): Promise<LoginResponse> => {
+        const startedAt = performance.now();
         const lang = params.acceptLanguage;
         const normalizedLogin = params.login?.trim();
         const password = params.password;
@@ -144,7 +146,13 @@ export const Login = api(
             throw error;
         }
 
-        const client = createLdapClient();
+        let connectMs: number | undefined;
+        let tlsMs: number | undefined;
+        let connectAndBindMs: number | undefined;
+        const client = createLdapClient((durationMs, handshakeMs) => {
+            connectMs = durationMs;
+            tlsMs = handshakeMs;
+        });
 
         let userData: LdapUserProfile;
         try {
@@ -155,6 +163,7 @@ export const Login = api(
                 password,
                 config.ldap.searchBase,
                 config.ldap.timeoutMs,
+                (durationMs) => { connectAndBindMs = durationMs; },
             ));
         } catch (error) {
             const errorKind = classifyLdapError(error);
@@ -178,11 +187,13 @@ export const Login = api(
         }
 
         let access;
+        const fisGroupsStartedAt = performance.now();
         try {
             access = fisGroupAccess(await getFisGroups(userData.username), config.fisGroups.itGroups, config.fisGroups.urGroup, config.fisGroups.meGroup);
         } catch {
             throw APIError.unavailable(t("fis_groups_unavailable", lang));
         }
+        const fisGroupsMs = performance.now() - fisGroupsStartedAt;
         const user: UserData = {
             FullName: userData.fullName,
             department: userData.department,
@@ -193,7 +204,17 @@ export const Login = api(
             is_guest: false,
         };
 
-        return loginResponse(t("auth_success", lang), user, await createSession(user));
+        const response = loginResponse(t("auth_success", lang), user, await createSession(user));
+        console.info(JSON.stringify({
+            event: "ldap_login_timing",
+            connectMs,
+            tlsMs,
+            bindMs: connectMs !== undefined && connectAndBindMs !== undefined ? connectAndBindMs - connectMs : undefined,
+            ldapMs: fisGroupsStartedAt - startedAt,
+            fisGroupsMs,
+            handlerMs: performance.now() - startedAt,
+        }));
+        return response;
     },
 );
 

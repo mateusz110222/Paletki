@@ -125,8 +125,11 @@ export async function authenticateLdapUser(
     password: string,
     searchBase: string,
     timeoutMs: number,
+    onBind?: (durationMs: number) => void,
 ): Promise<LdapUserProfile> {
+    const bindStartedAt = performance.now();
     await client.bind(identity.bindUser, password);
+    onBind?.(performance.now() - bindStartedAt);
 
     const {searchEntries} = await client.search(searchBase, {
         scope: "sub",

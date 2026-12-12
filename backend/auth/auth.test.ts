@@ -34,6 +34,7 @@ vi.mock('./ldap', () => ({
 }));
 
 import {authentication, CardLogin, Login} from './auth';
+import {createLdapClient} from './ldap-client';
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -105,11 +106,31 @@ describe('card login and session authorization', () => {
     });
 
     it('retains LDAP login and FIS group authorization', async () => {
-        mocks.authenticateLdap.mockResolvedValue({username: 'anna', fullName: 'Anna Nowak', department: 'IT', title: 'Engineer'});
-        const result = await Login({login: 'anna', password: 'password'});
-        expect(result.data.has_it_department_access).toBe(true);
-        mocks.queryRow.mockResolvedValue({username: 'anna', full_name: 'Anna Nowak'});
-        expect(await authentication({authorization: `Bearer ${result.token}`})).toMatchObject({hasITDepartmentAccess: true});
-        expect(mocks.groups).toHaveBeenCalledTimes(2);
+        const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+        vi.mocked(createLdapClient).mockImplementationOnce((onConnection) => {
+            onConnection?.(12, 8);
+            return {} as ReturnType<typeof createLdapClient>;
+        });
+        mocks.authenticateLdap.mockImplementationOnce(async (...args) => {
+            args[6](25);
+            return {username: 'anna', fullName: 'Anna Nowak', department: 'IT', title: 'Engineer'};
+        });
+        try {
+            const result = await Login({login: 'anna', password: 'password'});
+            expect(result.data.has_it_department_access).toBe(true);
+            expect(log).toHaveBeenCalledOnce();
+            const entry = String(log.mock.calls[0]?.[0]);
+            expect(JSON.parse(entry)).toEqual({
+                event: 'ldap_login_timing', connectMs: 12, tlsMs: 8, bindMs: 13,
+                ldapMs: expect.any(Number), fisGroupsMs: expect.any(Number), handlerMs: expect.any(Number),
+            });
+            expect(entry).not.toContain('anna');
+            expect(entry).not.toContain('password');
+            mocks.queryRow.mockResolvedValue({username: 'anna', full_name: 'Anna Nowak'});
+            expect(await authentication({authorization: `Bearer ${result.token}`})).toMatchObject({hasITDepartmentAccess: true});
+            expect(mocks.groups).toHaveBeenCalledTimes(2);
+        } finally {
+            log.mockRestore();
+        }
     });
 });
