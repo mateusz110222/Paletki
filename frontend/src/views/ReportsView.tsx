@@ -1,4 +1,5 @@
-import {useEffect, useId, useRef, useState} from 'react';
+import {currentShift} from '../lib/currentShift';
+import {useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {Link, useLocation, useSearchParams} from 'react-router';
 import {palletHistoryDestination} from '../lib/palletHistoryNavigation';
@@ -172,23 +173,76 @@ export function ReportsView() {
         }
         if (!invalidDates) void query.refetch();
     }
-    async function exportReport() {
+    const exportController = useRef<AbortController | null>(null);
+    const tableScrollRef = useRef<HTMLDivElement>(null);
+    const hasRows = !invalidDates && Boolean(query.data?.rows.length);
+    useLayoutEffect(() => {
+        const scroller = tableScrollRef.current;
+        const header = scroller?.querySelector('thead');
+        const frame = scroller?.parentElement;
+        if (!scroller || !header || !frame) return;
+        const updateScrollbar = () => {
+            frame.style.setProperty('--admin-header-height', `${header.getBoundingClientRect().height}px`);
+            frame.style.setProperty('--admin-scrollbar-width', `${scroller.offsetWidth - scroller.clientWidth}px`);
+        };
+        const observer = new ResizeObserver(updateScrollbar);
+        observer.observe(header);
+        observer.observe(scroller);
+        updateScrollbar();
+        return () => observer.disconnect();
+    }, [hasRows, query.data?.rows.length]);
+    const [progress,setProgress] = useState(0);
+    const [analysis,setAnalysis] = useState<{label:string; groups:[string, number[]][] }[]>([]);
+    const scopeKey = JSON.stringify(filters);
+    useEffect(() => {
+        setAnalysis([]);
+        setExportError('');
+        return () => exportController.current?.abort();
+    }, [scopeKey]);
+    async function exportReport(analyze = false) {
         if (exporting || invalidDates) return;
+        const controller = new AbortController();
+        exportController.current = controller;
+        const {signal} = controller;
+        const client = apiClient.with({requestInit:{signal}});
+        setProgress(0);
         setExporting(true); setExportError('');
         try {
             const rows: ReportRow[] = [];
+            let processed = 0;
+            const projects = new Map<string,number[]>();
+            const days = new Map<string,number[]>();
+            const day = new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Warsaw'});
+            const count = (groups: Map<string,number[]>, name:string, row: ReportRow) => {
+                const counts = groups.get(name) ?? [0,0,0,0];
+                counts[0]++;
+                if (row.previous_status !== row.status) {
+                    if (row.status === 'Damaged') counts[1]++;
+                    if (row.status === 'Washing_Required') counts[2]++;
+                    if (row.status === 'Blocked') counts[3]++;
+                }
+                groups.set(name,counts);
+            };
             let beforeTimestamp: string | undefined;
             let beforeId: number | undefined;
             let nextOffset: number | undefined = 0;
             do {
-                const page = await apiClient.pallet.GetReports({
+                const page = await client.pallet.GetReports({
                     ...filters,
                     limit: 200,
                     ...(beforeTimestamp && beforeId !== undefined
                         ? {before_timestamp: beforeTimestamp, before_id: beforeId}
                         : {offset: nextOffset}),
                 });
-                rows.push(...page.rows);
+                signal.throwIfAborted();
+                if (analyze) {
+                    for (const row of page.rows) {
+                        count(projects,row.project,row);
+                        count(days,day.format(new Date(row.timestamp)),row);
+                    }
+                } else rows.push(...page.rows);
+                processed += page.rows.length;
+                setProgress(processed);
                 if (page.next_before_timestamp && page.next_before_id !== undefined) {
                     beforeTimestamp = page.next_before_timestamp;
                     beforeId = page.next_before_id;
@@ -199,16 +253,23 @@ export function ReportsView() {
                     nextOffset = page.next_offset;
                 }
             } while ((beforeTimestamp && beforeId !== undefined) || nextOffset !== undefined);
+            if (analyze) {
+                const sorted = (groups:Map<string,number[]>) => [...groups.entries()].sort(([a],[b]) => a.localeCompare(b));
+                setAnalysis([{label:t('col_project'),groups:sorted(projects)},
+                    {label:t('reports_date'),groups:sorted(days)}]);
+                return;
+            }
             const {createReportWorkbook} = await import('../lib/reportWorkbook');
             const blob = await createReportWorkbook(rows, {sheet: t('reports_history'),
                 headers, status: statusLabel, other: t('op_other_fault_type')});
+            signal.throwIfAborted();
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
             link.href = url; link.download = `PalletX_history_${from || 'all'}_${to || 'all'}.xlsx`;
             document.body.appendChild(link); link.click(); link.remove();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
-        } catch (e) {setExportError(getErrorMessage(e, t('reports_error')));}
-        finally {setExporting(false);}
+        } catch (e) {if (!signal.aborted) setExportError(getErrorMessage(e, t('reports_error')));}
+        finally {exportController.current = null; setExporting(false);}
     }
     const savedQuery = saveReportScope(draft);
     const renderStatus = (value: string, row: ReportRow, before = false) => {
@@ -219,13 +280,13 @@ export function ReportsView() {
     };
     return <div className="space-y-5 text-brand-text">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-border bg-brand-surface px-3 py-2.5 sm:px-5">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+            <div className="flex min-w-0 basis-full flex-wrap items-center gap-2.5 sm:flex-1">
                 <button type="button" aria-haspopup="dialog" disabled={exporting}
                     onClick={openFilters}
                     className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 text-sm font-bold disabled:opacity-40 ${hasFilters ? 'border-brand-accent bg-brand-accent/10 text-brand-accent' : 'border-brand-border hover:bg-brand-surface-high'}`}>
                     <SlidersHorizontal size={16} aria-hidden="true"/>{t('reports_filters')}
                 </button>
-                <div className="relative flex min-h-11 min-w-44 flex-1 items-center rounded-xl border border-brand-border bg-brand-bg px-3 transition-colors focus-within:border-brand-accent sm:max-w-72">
+                <div className="relative flex min-h-11 min-w-[min(100%,11rem)] flex-1 items-center rounded-xl border border-brand-border bg-brand-bg px-3 transition-colors focus-within:border-brand-accent sm:max-w-72">
                     <label htmlFor={palletSearchId} className="sr-only">{t('reports_search_pallet')}</label>
                     <Search size={15} aria-hidden="true" className="shrink-0 text-brand-text-muted"/>
                     <input
@@ -252,6 +313,10 @@ export function ReportsView() {
                     </button>}
                 </div>
             </div>
+            {exporting ? <button className="min-h-11 rounded-xl border border-brand-border px-4 text-sm" onClick={() => exportController.current?.abort()}>
+                {progress}{totalItems !== undefined && ' / ' + totalItems} · {language === 'pl' ? 'Anuluj' : 'Cancel'}</button>
+                : <button className="min-h-11 rounded-xl border border-brand-border px-4 text-sm font-bold" disabled={invalidDates || query.isError || !query.data?.rows.length}
+                    aria-expanded={analysis.length>0} onClick={() => analysis.length ? setAnalysis([]) : void exportReport(true)}>{analysis.length ? (language==='pl' ? 'Zamknij analizę' : 'Close analysis') : language === 'pl' ? 'Analiza wyników' : 'Analyze results'}</button>}
             <button type="button" disabled={exporting || invalidDates || query.isPending || query.isError || !query.data?.rows.length} onClick={() => void exportReport()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand-accent px-5 text-xs font-black text-brand-on-accent transition-colors hover:bg-brand-accent/90 disabled:opacity-40"><Download size={17}/>{t(exporting ? 'reports_exporting' : 'reports_export')}</button>
         </div>
         <dialog ref={dialog} aria-labelledby="report-scope-title" onClose={() => {setEditingBoundary(null); setFiltersOpen(false);}}
@@ -267,6 +332,8 @@ export function ReportsView() {
                 <fieldset disabled={exporting} className="min-w-0">
                     <legend className="mb-2 text-xs font-bold uppercase tracking-wider text-brand-text-muted">{t('reports_date_presets')}</legend>
                     <div className="flex flex-wrap gap-2">
+                        <button type="button" className={presetButtonClass} onClick={() => editScope({date_preset:undefined,...currentShift()})}>
+                            {language === 'pl' ? 'Bieżąca zmiana' : 'Current shift'} · 06/14/22</button>
                         {datePresetOptions.map(preset => <button key={preset} type="button" aria-pressed={draft.datePreset === preset}
                             onClick={() => {
                                 setEditingBoundary(null);
@@ -357,7 +424,7 @@ export function ReportsView() {
         <section className="min-w-0 overflow-hidden rounded-2xl border border-brand-border bg-brand-surface">
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-brand-border px-5 py-4">
                 <div className="min-w-0">
-                    <h2 className="text-sm font-black text-brand-text">{t('reports_results')}</h2>
+                    <h2 className="text-sm font-black text-brand-text">{t('reports_results')}{!query.isError && !invalidDates && totalItems !== undefined && ' · ' + totalItems.toLocaleString(language)}</h2>
                     <p className="mt-1 text-xs text-brand-text-muted">{t('reports_metadata')}</p>
                     {(datePreset || authors.length > 0) && <ul className="mt-2 flex flex-wrap gap-2 text-xs text-brand-text">
                         {datePreset && <li className="rounded-md bg-brand-bg px-2 py-1">
@@ -370,21 +437,30 @@ export function ReportsView() {
             </header>
             {query.isPending && !invalidDates && <div role="status" className="space-y-3 p-6"><p className="text-xs text-brand-text-muted">{t('features_loading')}</p>{[1,2,3].map(row => <div key={row} className="h-12 animate-pulse rounded-lg bg-brand-surface-high/50"/>)}</div>}
             {!invalidDates && !query.isPending && !query.isError && query.data?.rows.length === 0 && <div className="px-6 py-16 text-center"><FileSpreadsheet size={30} className="mx-auto text-brand-text-muted"/><p className="mt-4 text-sm font-semibold text-brand-text-muted">{t('reports_empty')}</p>{hasFilters && <button type="button" onClick={() => updateParams(clearedReportFilters)} className="mt-3 text-xs font-bold text-brand-accent">{t('reports_clear')}</button>}</div>}
-            {!invalidDates && Boolean(query.data?.rows.length) && <div className="overflow-x-auto"><table className="w-full min-w-[850px] text-left text-xs"><thead className="border-b border-brand-border bg-brand-bg/40 text-xs uppercase tracking-wider text-brand-text-muted"><tr>{[t('col_pallet_id'),t('col_project')+' / '+t('col_model'),t('label_machine'),t('reports_previous'),t('reports_next_status'),t('reports_date'),t('report_description'),t('reports_operator')].map(header => <th key={header} scope="col" className="whitespace-nowrap px-3 py-3 font-bold">{header}</th>)}</tr></thead>
+            {analysis.length>0 && <button className="mx-4 mt-3 min-h-10 rounded-lg border border-brand-border px-3 text-sm font-bold" onClick={() => setAnalysis([])}>
+                × {language==='pl' ? 'Ukryj analizę' : 'Hide analysis'}</button>}
+            {analysis.map(({label, groups}) => <details open key={label} className="p-4 text-xs">
+                <summary className="cursor-pointer font-bold">{label} · {groups.length}</summary>
+                <p className="py-2 text-brand-text-muted">{language === 'pl' ? 'Wpisy / nowe uszkodzenia / do mycia / blokady' : 'Rows / new damage / washing required / blocks'}</p>
+                <div className="max-h-60 overflow-auto">{groups.map(([name,counts]) => <p key={name} className="flex justify-between gap-2 border-t border-brand-border py-2">
+                    <span className="wrap-anywhere">{name}</span><strong className="shrink-0 tabular-nums">{counts.join(' / ')}</strong>
+                </p>)}</div>
+            </details>)}
+            {hasRows && <div className="admin-table-frame relative"><div ref={tableScrollRef} className="admin-table-scroll relative max-h-[65dvh] overflow-auto"><table className="report-table w-full min-w-[850px] text-left text-xs"><thead className="text-xs uppercase tracking-wider text-brand-text-muted"><tr>{[t('col_pallet_id'),t('col_project')+' / '+t('col_model'),t('label_machine'),t('reports_previous'),t('reports_next_status'),t('reports_date'),t('report_description'),t('reports_operator')].map(header => <th key={header} scope="col" className="whitespace-nowrap px-3 py-3 font-bold">{header}</th>)}</tr></thead>
                 <tbody className="divide-y divide-brand-border/60">{query.data?.rows.map(row => <tr key={row.id} className="align-top transition-colors hover:bg-brand-surface-high/25">
-                    <td className="whitespace-nowrap px-3 py-3.5 font-mono text-sm font-black">
+                    <td data-label={t('col_pallet_id')} className="whitespace-nowrap px-3 py-3.5 font-mono text-sm font-black">
                         <Link {...palletHistoryDestination('reports', row.pallet_id, search)}
                             aria-label={t('reports_open_history', {id: row.pallet_id})}
                             className="inline-flex items-center gap-1.5 rounded-sm text-brand-accent underline underline-offset-4 hover:text-brand-text">
                             {row.pallet_id}<ArrowRight size={13} aria-hidden="true"/>
                         </Link>
                     </td>
-                    <td className="px-3 py-3.5"><p className="whitespace-nowrap font-bold text-brand-text">{row.project}</p><p className="mt-1 whitespace-nowrap text-xs text-brand-text-muted">{row.model}</p></td>
-                    <td className="px-3 py-3.5"><span className="rounded-md border border-brand-border bg-brand-bg px-2 py-1 font-mono text-xs font-bold text-brand-text-muted">{row.machine}</span></td>
-                    <td className="px-3 py-3.5">{row.previous_status ? renderStatus(row.previous_status, row, true) : '—'}</td>
-                    <td className="px-3 py-3.5">{renderStatus(row.status, row)}{row.previous_status === row.status && <p className="mt-1 text-xs text-brand-text-muted">{t('reports_status_unchanged')}</p>}</td>
-                    <td className="whitespace-nowrap px-3 py-3.5 font-mono text-xs"><p>{new Date(row.timestamp).toLocaleDateString(language,{timeZone:'Europe/Warsaw'})}</p><p className="mt-1 text-brand-text-muted">{new Date(row.timestamp).toLocaleTimeString(language,{timeZone:'Europe/Warsaw'})}</p></td>
-                    <td className="min-w-44 max-w-sm px-3 py-3.5">{(() => {
+                    <td data-label={t('col_project')} className="px-3 py-3.5"><p className="whitespace-nowrap font-bold text-brand-text">{row.project}</p><p className="mt-1 whitespace-nowrap text-xs text-brand-text-muted">{row.model}</p></td>
+                    <td data-label={t('label_machine')} className="px-3 py-3.5"><span className="rounded-md border border-brand-border bg-brand-bg px-2 py-1 font-mono text-xs font-bold text-brand-text-muted">{row.machine}</span></td>
+                    <td data-label={t('reports_previous')} className="px-3 py-3.5">{row.previous_status ? renderStatus(row.previous_status, row, true) : '—'}</td>
+                    <td data-label={t('reports_next_status')} className="px-3 py-3.5">{renderStatus(row.status, row)}{row.previous_status === row.status && <p className="mt-1 text-xs text-brand-text-muted">{t('reports_status_unchanged')}</p>}</td>
+                    <td data-label={t('reports_date')} className="whitespace-nowrap px-3 py-3.5 font-mono text-xs"><p>{new Date(row.timestamp).toLocaleDateString(language,{timeZone:'Europe/Warsaw'})}</p><p className="mt-1 text-brand-text-muted">{new Date(row.timestamp).toLocaleTimeString(language,{timeZone:'Europe/Warsaw'})}</p></td>
+                    <td data-label={t('report_description')} className="min-w-44 max-w-sm px-3 py-3.5">{(() => {
                         const defectLabel = row.defect ? (row.defect === 'Other' ? t('op_other_fault_type') : row.defect) : null;
                         const description = formatReportDescription(row.description, defectLabel);
                         return <>
@@ -392,8 +468,8 @@ export function ReportsView() {
                             {description && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-brand-text-muted">{description}</p>}
                         </>;
                     })()}</td>
-                    <td className="px-3 py-3.5 text-xs font-semibold text-brand-text-muted">{row.operator}</td>
-                </tr>)}</tbody></table></div>}
+                    <td data-label={t('reports_operator')} className="px-3 py-3.5 text-xs font-semibold text-brand-text-muted">{row.operator}</td>
+                </tr>)}</tbody></table></div></div>}
             <Pagination
                 currentPage={currentPage}
                 totalPages={totalPages}

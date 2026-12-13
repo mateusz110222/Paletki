@@ -1,7 +1,7 @@
 import {InputField} from '../components/FormFields';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
-import {AlertCircle, CalendarDays, Check, ClipboardList, FlaskConical, Plus, RefreshCw, Scan, Search, ShieldCheck, X} from 'lucide-react';
+import {AlertCircle, CalendarDays, Check, ClipboardList, History, FlaskConical, Plus, RefreshCw, Scan, Search, ShieldCheck, X} from 'lucide-react';
 import {useAuth} from '../auth/AuthContext';
 import {useTranslation} from '../i18n/LanguageContext';
 import type {pallet} from '../lib/client';
@@ -13,7 +13,7 @@ import {SelectedPalletList} from '../components/SelectedPalletList';
 import {PanelChoiceCard} from '../components/PanelChoiceCard';
 import {PalletScannerForm} from '../components/PalletScannerForm';
 
-export {LabBlockingView} from './LabBlockingView';
+export {LabBlockingView,LabHistoryView} from './LabBlockingView';
 
 const queueKey = ['lab-strain'] as const;
 const filters = ['attention', 'due_soon', 'all'] as const;
@@ -57,12 +57,15 @@ function useStrainQueue() {
 }
 
 export function LabView({mode}: {mode?: 'table' | 'scan'}) {
-    const {t} = useTranslation();
+    const {t,language} = useTranslation();
     if (!mode) return <nav aria-label={t('lab_subtitle')} className="@container mx-auto w-full max-w-5xl">
-        <div className="grid gap-[clamp(0.75rem,2vh,1.25rem)] @min-[43rem]:grid-cols-4 @min-[43rem]:[&>a]:col-span-2 @min-[43rem]:[&>a:last-child]:col-[2/span_2]">
+        <div className="grid gap-[clamp(0.75rem,2vh,1.25rem)] @min-[43rem]:grid-cols-4 @min-[43rem]:[&>a]:col-span-2">
             <PanelChoiceCard to="/lab/table" title={t('lab_table_title')} description={t('lab_table_intro')} eyebrow={t('lab_status')} icon={ClipboardList}/>
             <PanelChoiceCard to="/lab/scan" title={t('lab_scan_title')} description={t('lab_scan_intro')} eyebrow={t('lab_action')} icon={Scan} tone="teal"/>
             <PanelChoiceCard to="/lab/blocking" title={t('lab_blocking_title')} description={t('lab_blocking_intro')} eyebrow={t('lab_policy_rule')} icon={ShieldCheck}/>
+            <PanelChoiceCard to="/lab/history" icon={History} tone="teal" eyebrow="LAB · FIS"
+                title={language==='pl' ? 'Historia zmian' : 'Change history'}
+                description={language==='pl' ? 'Sprawdź, kto i kiedy zmienił reguły blokowania FIS.' : 'See who changed FIS blocking rules and when.'}/>
         </div>
     </nav>;
     return mode === 'table' ? <LabTable/> : <LabScanner/>;
@@ -117,7 +120,7 @@ function LabScanner() {
                         <p className="mt-1 wrap-anywhere text-xs text-brand-text-muted">{selected.project} · {selected.model}</p>
                     </div>
                     <div className="flex items-center gap-2">
-                        <StrainStatusBadge status={selected.strain_status}/>
+                        <StrainStatusBadge status={selected.strain_status}/><span className="block text-xs text-brand-text-muted">{t(selected.effective_blocking ? 'lab_blocking_on' : 'lab_blocking_off')}</span>
                         <button type="button" onClick={() => {setPalletId(null); setId(''); setFeedback(null); input.current?.focus();}}
                             aria-label={t('washing_new_scan')} className="rounded-lg border border-brand-border p-2 text-brand-text-muted hover:text-brand-text">
                             <X size={16} aria-hidden="true"/>
@@ -183,6 +186,7 @@ function LabTable() {
     }, [query.isSuccess]);
 
     const date = (value: string) => formatStrainDate(value, language);
+    const [exportMessage, setExportMessage] = useState('');
     const rows = useMemo(() => query.data?.pallets ?? [], [query.data]);
     const checkedRows = rows.filter(row => checked.has(row.pallet_id));
     const counts = useMemo(() => ({
@@ -277,10 +281,22 @@ function LabTable() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3">
-                    <p className="flex h-9 items-center gap-2 rounded-md border border-brand-border bg-brand-bg px-3 text-xs font-bold text-brand-text-muted">
-                        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${query.data.blocking ? 'bg-amber-300' : 'bg-brand-text-muted'}`}/>
-                        {t(query.data.blocking ? 'lab_blocking_on' : 'lab_blocking_off')}
-                    </p>
+                    <button className="min-h-10 rounded-lg border border-brand-border px-3 text-xs font-bold disabled:opacity-50"
+                        disabled={!counts.due_soon} onClick={async () => {
+                            setExportMessage('');
+                            try {
+                                const {writeWorkbook} = await import('../lib/reportWorkbook');
+                                const blob = await writeWorkbook('LAB', ['ID', language === 'pl' ? 'Projekt' : 'Project', 'Model', t('lab_due')],
+                                    rows.filter(row => row.strain_status === 'due_soon').map(row => [row.pallet_id,row.project,row.model,row.due_on ?? '']),
+                                    [24,24,32,20], []);
+                                const link = document.createElement('a');
+                                link.href = URL.createObjectURL(blob);
+                                link.download = 'LAB_due_soon.xlsx';
+                                link.click();
+                                setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+                            } catch { setExportMessage(t('lab_error')); }
+                        }}>{t('lab_due_soon_filter')} · XLSX</button>
+                    {exportMessage && <span role="alert">{exportMessage}</span>}
                     <label className="relative block sm:w-72">
                         <Search aria-hidden="true" size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-brand-text-muted"/>
                         <span className="sr-only">{t('lab_search')}</span>
@@ -419,7 +435,7 @@ function LabTable() {
                                             {row.due_on ? date(row.due_on) : '—'}
                                         </td>
                                         <td className="px-1 py-4 @min-[56rem]:px-6">
-                                            <StrainStatusBadge status={row.strain_status}/>
+                                            <StrainStatusBadge status={row.strain_status}/><span className="block text-xs text-brand-text-muted">{t(row.effective_blocking ? 'lab_blocking_on' : 'lab_blocking_off')}</span>
                                         </td>
                                         <td className="px-2 py-3 text-right @min-[56rem]:px-6">
                                             <button

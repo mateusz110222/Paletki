@@ -64,7 +64,7 @@ export function useCatalogView() {
             }
             setSelected(null);
             setSuccess(true);
-            await invalidateAndBroadcast(cache, [['projects'], ['models'], ['pallets'], ['reports'], ['lab-strain'], ['public-projects'], ['public-dashboard']]);
+            await invalidateAndBroadcast(cache, [['projects'], ['models'], ['pallets'], ['reports'], ['lab-strain'], ['lab-strain-blocking'], ['public-projects'], ['public-dashboard']]);
         } catch (err) {
             setError(getErrorMessage(err, t('catalog_error')));
         } finally {

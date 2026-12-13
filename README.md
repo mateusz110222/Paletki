@@ -387,6 +387,8 @@ trusted production networks at the firewall or reverse proxy.
 - Pallets have a required machine (`WSM`, `SSM`, `COAT`), independent of FIS. Migration 7 assigns WSM to existing pallets. No old damage reports are imported.
 - `/reports` provides paginated history/current-state reports for UR/ME/IT and complete XLSX export. Report filters use Europe/Warsaw and cover complete days by default. Add `from_time` or `to_time` in `HH:mm` format alongside `from` or `to` to narrow either boundary. The end time includes the entire selected minute. Current-state dates refer to status entry, not the last production cycle. Project/model/machine columns show current metadata.
 - `pnpm test:postgres` runs endpoint and migration tests on its own disposable PostgreSQL Docker container; it does not require Encore's daemon or touch the application's database.
+- Run `node backend/scripts/run-postgres-tests.mjs --verify-restore` from the repository root to benchmark a 100,000-entry synthetic audit history. The runner dumps its disposable database, restores it into a second database in the same container and compares row counts and checksums for pallets, audit entries and LAB policy changes. This checks the restore procedure on test data only.
+- After `pnpm build`, run `pnpm --filter @paletki/frontend run test:browser` with Google Chrome installed. Playwright serves the built application with local API fixtures. The suite covers dialog scroll position, quick search, report analysis and download, LAB refresh failure, scanning, damage reports, washing and narrow screens in Polish and English.
 
 ### Updated navigation and audit
 
@@ -405,6 +407,12 @@ Frontend area bundles (operator, maintenance, dashboards and admin) load on firs
 ### LAB and strain measurements
 
 LAB (`/lab`) is available to members of the FIS `cpe` group. Sign in again after gaining access. LAB records the date of approved strain measurements and keeps the login and timestamp of each entry. The queue flags missing and overdue measurements and shows deadlines within 30 days. A measurement is valid through the measurement date plus 365 days in Europe/Warsaw.
+
+Migration 17 adds versioned LAB policy updates and history. Apply it before releasing the updated API and UI together. The LAB settings response includes a revision. Send it as `expected_revision` on each update and include `expected_project_id` for model changes. Refresh earlier browser sessions after deployment.
+
+The FIS Outbox view at `/fis-outbox` lists synchronization jobs and lets pallet managers look up the latest retained operation by pallet ID. The PostgreSQL reading uses a live query. The FIS and LDAP readings show the latest observed communication in the current backend process, with a timestamp. An empty reading can also occur after a restart or if services use separate processes.
+
+Report shift boundaries use Warsaw local time at 06:00, 14:00 and 22:00. The time filter includes both endpoint minutes. An overnight shift ends at 05:59 on the following day.
 
 Migration 13 creates the measurement history. Migration 16 stores the blocking switch and project and model rules in the database. The switch starts off after migration, including on installations that previously enabled blocking via environment configuration. To enable it, open **LAB → Blokowanie FIS** after recording current measurements and verifying that the production stations use the Encore checks. With the switch on, the model rule takes precedence over the project rule, and pallets without an override are checked. The rule applies at pallet lookup, station assignment and cycle registration. Deploy the updated Encore station scripts on FIS 1 and FIS 2 for the Polish operator messages. The legacy PHP flow bypasses these Encore checks.
 

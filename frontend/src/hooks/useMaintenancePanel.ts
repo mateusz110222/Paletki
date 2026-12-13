@@ -43,7 +43,12 @@ export function useMaintenancePanel({pallets}: UseMaintenancePanelProps) {
     };
 
     const queues = useMemo(() => getMaintenanceQueues(pallets), [pallets]);
-    const visiblePallets = queues[activeTab].filter(pallet => matchesPalletSearch(pallet, searchTermFromURL));
+    const [project,setProject] = useState('');
+    const [model,setModel] = useState('');
+    const [hours,setHours] = useState(0);
+    const visiblePallets = queues[activeTab].filter(pallet => matchesPalletSearch(pallet, searchTermFromURL)
+        && (!project || pallet.project === project) && (!model || pallet.model === model)
+        && (!hours || activeTab === 'soon' || now - Date.parse(pallet.status_changed_at ?? '') >= hours*3600000));
 
     const handleOpenServiceLog = (pallet: Pallet) => {
         setSelectedPallet(pallet);
@@ -68,6 +73,7 @@ export function useMaintenancePanel({pallets}: UseMaintenancePanelProps) {
                 new_status: newStatus,
                 block_reason: repairDescription.trim(),
                 reset_cycles: resetCycles,
+                expected_updated_at: selectedPallet.updated_at,
                 acceptLanguage: language,
             });
 
@@ -100,9 +106,10 @@ export function useMaintenancePanel({pallets}: UseMaintenancePanelProps) {
             repairDescription,
             modalError,
             isSubmitting,
-            queues, visiblePallets, now,
+            queues, visiblePallets, now, project, model, hours,
         },
         actions: {
+            setProject, setModel, setHours,
             setActiveTab,
             closeServiceLog: () => {if (!submitting.current) setSelectedPallet(null);},
             setRepairDescription,

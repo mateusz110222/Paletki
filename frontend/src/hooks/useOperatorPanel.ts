@@ -49,6 +49,7 @@ export const useOperatorPanel = () => {
     const [selectedDefect, setSelectedDefect] = useState('');
     const [unavailablePallet, setUnavailablePallet] = useState<Pallet | null>(null);
     const [scannedId, setScannedId] = useState('');
+    const lastAttempt = useRef({id: '', at: 0});
     const [lastScannedId, setLastScannedId] = useState('');
     const [activePallet, setActivePallet] = useState<Pallet | null>(null);
     const [scanStatus, setScanStatus] = useState<'IDLE' | 'SUCCESS' | 'WARNING' | 'ERROR'>('IDLE');
@@ -203,6 +204,9 @@ export const useOperatorPanel = () => {
         const palletUpper = (idToScan !== undefined ? idToScan : scannedId).trim().toUpperCase();
 
         if (!palletUpper) return;
+        const now = performance.now();
+        if (idToScan === undefined && lastAttempt.current.id === palletUpper && now - lastAttempt.current.at < 800) return;
+        lastAttempt.current = {id: palletUpper, at: now};
 
         scanAbortRef.current?.abort();
         const controller = new AbortController();
@@ -272,7 +276,10 @@ export const useOperatorPanel = () => {
             if (soundEnabledRef.current) void playScanErrorSound();
             setScanStatus('ERROR');
             setActivePallet(null);
-            setScanFeedback({tone: 'error', message: `${palletUpper}: ${getErrorMessage(error, t('error_connecting_to_encore'))}`});
+            setLastScannedId('');
+            const missing = (error as {status?: number})?.status === 404 || (error as {code?: string})?.code === 'not_found';
+            const reason = missing ? (language === 'pl' ? 'Nieznany kod' : 'Unknown code') : (language === 'pl' ? 'Błąd odczytu' : 'Read error');
+            setScanFeedback({tone: 'error', message: `${reason} · ${palletUpper}: ${getErrorMessage(error, t('error_connecting_to_encore'))}`});
         } finally {
             if (requestId === scanRequestRef.current) {
                 setIsScanning(false);

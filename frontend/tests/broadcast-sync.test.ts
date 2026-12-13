@@ -241,6 +241,7 @@ test('refreshPalletData broadcasts query:invalidate across windows', async () =>
                 ['operator-reports'],
                 ['reports'],
                 ['lab-strain'],
+                ['lab-strain-blocking'],
                 ['public-dashboard'],
             ]);
         }

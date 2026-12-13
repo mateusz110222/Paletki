@@ -47,7 +47,7 @@ export function BulkPalletActions({pallets, onClear, onCompleted}: {pallets: Pal
         try {
             for (const pallet of snapshot) {
                 try {
-                    await apiClient.pallet.ChangePalletStatus({pallet_id: pallet.pallet_id, new_status: target, block_reason: reason.trim(), reset_cycles: false, acceptLanguage: language});
+                    await apiClient.pallet.ChangePalletStatus({pallet_id: pallet.pallet_id, expected_updated_at: pallet.updated_at, new_status: target, block_reason: reason.trim(), reset_cycles: false, acceptLanguage: language});
                     done.push(pallet.pallet_id);
                 } catch (error) { failed.push({id: pallet.pallet_id, message: getErrorMessage(error, pl ? 'Nie udało się zapisać.' : 'Save failed.')}); }
                 setProgress(done.length + failed.length);
@@ -91,6 +91,7 @@ export function BulkPalletActions({pallets, onClear, onCompleted}: {pallets: Pal
             <section role="dialog" aria-modal="true" aria-labelledby="bulk-title" className="max-h-[85dvh] w-full max-w-xl space-y-4 overflow-y-auto rounded-2xl border border-brand-border bg-brand-surface p-6">
                 <h2 id="bulk-title" className="text-xl font-bold">{pl ? 'Zmiana statusu palet' : 'Change pallet status'} · {snapshot.length}</h2>
                 <p className="text-sm text-brand-text-muted">{pl ? 'Zmiana obejmie wyłącznie poniższe ID. Liczniki cykli pozostaną bez zmian.' : 'Only the IDs below will be updated. Cycle counters will remain unchanged.'}</p>
+                <p className="text-sm">{pl ? 'Po zmianie' : 'New status'} · <PalletStatusSpan status={target} block_reason={reason}/> · {snapshot.filter(row => row.status !== target).length} / {snapshot.length}</p>
                 <SelectedPalletList pallets={snapshot} statusLabel={t('col_status')} renderStatus={pallet => <PalletStatusSpan status={pallet.status} block_reason={pallet.block_reason}/>}/>
                 <label className="block text-sm">{pl ? 'Nowy status' : 'New status'}<RequiredMark/><select required autoFocus disabled={busy || failures.length > 0} value={target} onChange={e => setTarget(e.target.value as PalletStatus)} className="mt-2 w-full rounded-lg border border-brand-border bg-brand-bg p-3">{PALLET_STATUSES.map(status => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></label>
                 <label className="block text-sm">{pl ? 'Powód zmiany (historia audytu)' : 'Reason (audit history)'}<RequiredMark/><textarea required disabled={busy || failures.length > 0} value={reason} onChange={e => setReason(e.target.value)} maxLength={1000} className="mt-2 w-full rounded-lg border border-brand-border bg-brand-bg p-3"/></label>

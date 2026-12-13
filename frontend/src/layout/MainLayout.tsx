@@ -1,5 +1,6 @@
 import {ViewBoundary} from '../components/ViewBoundary';
-import React, {useCallback, useState, type ReactNode} from 'react';
+import React, {useCallback, useEffect, useState, type ReactNode} from 'react';
+import {QuickSearch} from '../components/QuickSearch';
 import {Outlet, useLocation} from 'react-router';
 import {useAuth} from '../auth/AuthContext.tsx';
 import {useTranslation} from '../i18n/LanguageContext.tsx';
@@ -13,6 +14,11 @@ export const MainLayout: React.FC<{children?: ReactNode}> = ({children}) => {
     const {user, isGuest, canManagePallets, isMaintenanceOnly, canAccessMaintenance, canAccessLab, accessGroups, logout} = useAuth();
     const {t, language} = useTranslation();
     const location = useLocation();
+
+    useEffect(() => {
+        if (!canManagePallets || location.pathname !== '/admin') return;
+        try { sessionStorage.setItem('admin.filters.' + user?.username, location.search); } catch { /* optional */ }
+    },[location,canManagePallets,user?.username]);
     const [mobileNavOpen, setMobileNavOpen] = useState(false);
     const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
 
@@ -35,6 +41,8 @@ export const MainLayout: React.FC<{children?: ReactNode}> = ({children}) => {
         switch (pathname) {
             case '/documentation':
                 return {title: t('nav_documentation'), sub: t('documentation_subtitle')};
+            case '/fis-outbox':
+                return {title:'FIS Outbox',sub:language==='pl' ? 'Monitorowanie synchronizacji palet z FIS' : 'Monitor pallet synchronization with FIS'};
             case '/catalog':
                 return {title: t('nav_catalog'), sub: t('catalog_subtitle')};
             case '/admin':
@@ -61,6 +69,8 @@ export const MainLayout: React.FC<{children?: ReactNode}> = ({children}) => {
                 return {title: t('lab_title'), sub: t('lab_table_title'), back: labBack};
             case '/lab/scan':
                 return {title: t('lab_title'), sub: t('lab_scan_title'), back: labBack};
+            case '/lab/history':
+                return {title:t('lab_title'),sub:language==='pl' ? 'Historia zmian' : 'Change history',back:labBack};
             case '/lab/blocking':
                 return {title: t('lab_title'), sub: t('lab_blocking_title'), back: labBack};
             case '/live':
@@ -80,7 +90,7 @@ export const MainLayout: React.FC<{children?: ReactNode}> = ({children}) => {
     return (
         <div
             className="staff-screen flex flex-col lg:flex-row min-h-screen bg-brand-bg text-brand-text font-sans selection:bg-brand-accent selection:text-brand-on-accent">
-            <Sidebar canManagePallets={canManagePallets} isMaintenanceOnly={isMaintenanceOnly}
+            <Sidebar username={user?.username} canManagePallets={canManagePallets} isMaintenanceOnly={isMaintenanceOnly}
                      canAccessMaintenance={canAccessMaintenance} canAccessLab={canAccessLab}
                      mobileOpen={mobileNavOpen} onMobileClose={closeMobileNav}/>
 
@@ -88,7 +98,7 @@ export const MainLayout: React.FC<{children?: ReactNode}> = ({children}) => {
                 {/* Top Header */}
                 <div
                     className="flex flex-wrap justify-between items-center gap-3 pb-3 xl:pb-4 border-b border-brand-border/50">
-                    <div className="flex items-start gap-3">
+                    <div className="flex min-w-0 flex-1 items-start gap-2 sm:gap-3">
                         <button
                             type="button"
                             onClick={event => {
@@ -107,12 +117,13 @@ export const MainLayout: React.FC<{children?: ReactNode}> = ({children}) => {
                             <ArrowLeft size={19} aria-hidden="true"/>
                         </BackLink>}
                         <div className="min-w-0">
-                            <h2 className="text-xl xl:text-2xl font-extrabold text-brand-text">{title}</h2>
-                            <p className="mt-0.5 text-sm font-medium text-brand-text-muted xl:mt-1">{sub}</p>
+                            <h2 className="text-base sm:text-xl xl:text-2xl wrap-anywhere font-extrabold text-brand-text">{title}</h2>
+                            <p className="mt-0.5 hidden sm:block text-sm font-medium text-brand-text-muted xl:mt-1">{sub}</p>
                         </div>
                     </div>
 
-                    <div className="ml-auto min-w-0 max-w-full">
+                    <QuickSearch/>
+                    <div className="min-w-0 max-w-full">
                         <DisplayPreferences account={user ? {name: user.FullName, subtitle: isGuest ? t('guest_department') : accessGroups.join(' · '), logout} : undefined}/>
                     </div>
                 </div>

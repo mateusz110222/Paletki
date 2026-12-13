@@ -8,14 +8,14 @@ import {Sidebar} from '../src/layout/Sidebar.tsx';
 import {LanguageProvider} from '../src/i18n/LanguageContext.tsx';
 
 for (const [it, ur, me, landing, paths] of [
-    [true, false, false, '/admin', ['/catalog', '/admin', '/operator', '/maintenance', '/dashboards']],
+    [true, false, false, '/admin', ['/catalog', '/admin', '/fis-outbox', '/operator', '/maintenance', '/dashboards']],
     [false, true, false, '/maintenance', ['/maintenance', '/dashboards']],
-    [true, true, false, '/admin', ['/catalog', '/admin', '/operator', '/maintenance', '/dashboards']],
+    [true, true, false, '/admin', ['/catalog', '/admin', '/fis-outbox', '/operator', '/maintenance', '/dashboards']],
     [false, false, false, '/operator', ['/operator', '/dashboards']],
-    [false, false, true, '/admin', ['/catalog', '/admin', '/operator', '/maintenance', '/dashboards']],
-    [false, true, true, '/admin', ['/catalog', '/admin', '/operator', '/maintenance', '/dashboards']],
-    [true, false, true, '/admin', ['/catalog', '/admin', '/operator', '/maintenance', '/dashboards']],
-    [true, true, true, '/admin', ['/catalog', '/admin', '/operator', '/maintenance', '/dashboards']],
+    [false, false, true, '/admin', ['/catalog', '/admin', '/fis-outbox', '/operator', '/maintenance', '/dashboards']],
+    [false, true, true, '/admin', ['/catalog', '/admin', '/fis-outbox', '/operator', '/maintenance', '/dashboards']],
+    [true, false, true, '/admin', ['/catalog', '/admin', '/fis-outbox', '/operator', '/maintenance', '/dashboards']],
+    [true, true, true, '/admin', ['/catalog', '/admin', '/fis-outbox', '/operator', '/maintenance', '/dashboards']],
 ] as const) {
     test(`view access and sidebar: IT=${it}, UR=${ur}, ME=${me}`, () => {
         const access = getViewAccess({has_it_department_access: it, has_ur_department_access: ur, has_me_department_access: me});

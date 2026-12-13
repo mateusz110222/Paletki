@@ -48,7 +48,7 @@ export function OperatorReports({palletId}: {palletId: string}) {
         {query.data?.reports.length === 0 && <p className="text-sm text-brand-text-muted">{t('report_empty')}</p>}
         {query.data?.reports.map(report => <article key={report.id} className="border-t border-brand-border pt-3 space-y-2">
             <p className="text-sm font-bold text-brand-text">{report.kind === 'washing' ? t('op_washing_required') : report.defect_name === 'Other' ? t('op_other_fault_type') : report.defect_name}</p>
-            <p className="whitespace-pre-wrap break-words text-sm text-brand-text-muted">{report.description}</p>
+            {report.description && <p className="whitespace-pre-wrap break-words text-sm text-brand-text-muted">{report.description}</p>}
             <p className="text-xs text-brand-text-muted">{report.operator_id} · {new Date(report.created_at).toLocaleString(language, {timeZone: 'Europe/Warsaw'})}</p>
             {report.edited_at && <p className="text-xs text-brand-text-muted">{t('report_edited')}: {report.edited_by} · {new Date(report.edited_at).toLocaleString(language, {timeZone: 'Europe/Warsaw'})}</p>}
             <button type="button" disabled={busy || defects.isPending} className="inline-flex min-h-10 items-center gap-2 text-xs font-bold text-brand-accent" onClick={() => open(report)}><EditIcon size={16} aria-hidden="true"/>{t('report_edit')}</button>

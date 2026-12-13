@@ -1,8 +1,10 @@
+import {copyText} from '../lib/clipboard';
+import {useToast} from '../components/ToastProvider';
 import {DeleteIcon, EditIcon, deleteActionClass} from '../components/RecordActions';
 import { BulkPalletActions } from '../components/BulkPalletActions';
 
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { AlertCircle, ChevronDown, Copy, Download, History, PlusCircle, RefreshCw, RotateCcw, ShieldAlert, SlidersHorizontal, X } from 'lucide-react';
+import { AlertCircle, ChevronDown, Clipboard, Copy, Download, History, PlusCircle, RefreshCw, RotateCcw, ShieldAlert, SlidersHorizontal, X } from 'lucide-react';
 import { TranslationKey } from '../i18n/LanguageContext.tsx';
 import { Pallet, PalletModel, PALLET_STATUSES, PalletStatus, Project } from '@backend/shared/types';
 import { useAdminPanel } from '../hooks/useAdminPanel.ts';
@@ -23,13 +25,18 @@ interface AdminPanelViewProps {
 const ErrorAlert: React.FC<{ message: string }> = ({message}) => {
     if (!message) return null;
     return (
-        <div
+        <div role="alert"
             className="bg-red-500/10 border border-red-500/30 text-red-400 p-3 rounded-lg text-xs flex items-center gap-2 mb-4">
             <AlertCircle className="shrink-0" size={16}/>
             <span>{message}</span>
         </div>
     );
 };
+
+const optionalColumns = [
+    ['project', 'col_project'], ['model', 'col_model'], ['fis', 'col_fis'], ['nests', 'col_nests'], ['current_cycles', 'col_cycles'], ['status', 'col_status'], ['created_by', 'col_operator'], ['created_at', 'col_created_at'],
+] as const;
+const sortColumns = [['pallet_id','col_pallet_id'], ...optionalColumns] as const;
 
 export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
     const {data, status, actions} = useAdminPanel(props);
@@ -95,26 +102,52 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
         setSearchParams(params);
         actions.setSelectedStatus(value);
     };
+    const pl = language === 'pl';
+    const notify = useToast();
+    const [compact, setCompact] = useState(() => {
+        try { return localStorage.getItem('table.compact') === '1'; } catch { return false; }
+    });
+    useLayoutEffect(() => {
+        document.documentElement.dataset.density = compact ? 'compact' : 'normal';
+        try { localStorage.setItem('table.compact', compact ? '1' : '0'); } catch { /* optional */ }
+        return () => { delete document.documentElement.dataset.density; };
+    },[compact]);
+    const dirty = useRef(false);
+    const confirmClose = (close: () => void) => {
+        if (!dirty.current || window.confirm(language === 'pl' ? 'Odrzucić niezapisane zmiany?' : 'Discard unsaved changes?')) {
+            dirty.current = false;
+            close();
+        }
+    };
     const hasOpenModal = data.selectedPalletForUnblock !== null || data.selectedPalletForDelete !== null ||
         data.isBlockOpen || data.isEditOpen || data.isAddOpen;
 
+    useLayoutEffect(() => {
+        dirty.current = false;
+        if (!hasOpenModal) return;
+        const unload = (e: BeforeUnloadEvent) => { if (dirty.current) {e.preventDefault(); e.returnValue = true;} };
+        window.addEventListener('beforeunload',unload);
+        return () => window.removeEventListener('beforeunload',unload);
+    },[hasOpenModal]);
     useEscapeKey(hasOpenModal, () => {
         if (data.selectedPalletForUnblock) {
-            actions.closeUnblock();
+            confirmClose(actions.closeUnblock);
         } else if (!status.isSubmitting && data.selectedPalletForDelete) {
             actions.setSelectedPalletForDelete(null);
         } else if (!status.isSubmitting && data.isBlockOpen) {
-            actions.setIsBlockOpen(false);
+            confirmClose(() => actions.setIsBlockOpen(false));
         } else if (!status.isSubmitting && data.isEditOpen) {
-            actions.setIsEditOpen(false);
+            confirmClose(() => actions.setIsEditOpen(false));
 
         } else if (!status.isSubmitting && data.isAddOpen) {
-            actions.setIsAddOpen(false);
+            confirmClose(() => actions.setIsAddOpen(false));
         }
     });
 
     return (
-        <div className="space-y-3 sm:space-y-4 xl:space-y-6" id="admin-panel-container">
+        <div className="space-y-3 sm:space-y-4 xl:space-y-6" id="admin-panel-container" onChangeCapture={e => {
+            if ((e.target as HTMLElement).closest('.modal-panel')) dirty.current = true;
+        }}>
             {/* Quick Stats & Actions */}
             <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4 xl:gap-5">
                 {/* Available Card */}
@@ -334,9 +367,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                                     {language === 'pl' ? 'Widoczne kolumny' : 'Visible columns'}
                                 </p>
                                 <div className="space-y-0.5">
-                                    {([
-                                        ['project', 'col_project'], ['model', 'col_model'], ['fis', 'col_fis'], ['nests', 'col_nests'], ['current_cycles', 'col_cycles'], ['status', 'col_status'], ['created_by', 'col_operator'], ['created_at', 'col_created_at'],
-                                    ] as const).map(([key, label]) => (
+                                    {optionalColumns.map(([key, label]) => (
                                         <label key={key} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs font-medium text-brand-text hover:bg-brand-surface-high">
                                             <input type="checkbox" name={`column-${key}`} className="size-4 accent-brand-accent" checked={!hiddenColumns.includes(key)} onChange={() => toggleColumn(key)}/>
                                             <span>{t(label)}</span>
@@ -356,10 +387,34 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                         </button>
                     </div>
                 </div>
+                <div className="flex flex-wrap items-center gap-3 px-3 text-xs">
+                    <button className="min-h-10 font-semibold text-brand-accent" aria-pressed={compact} onClick={() => setCompact(!compact)}>
+                        {language === 'pl' ? 'Widok kompaktowy' : 'Compact view'} {compact && '✓'}</button>
+
+                    <div className="flex min-w-0 items-center gap-1 md:hidden">
+                        <select aria-label={pl ? 'Sortuj według' : 'Sort by'} value={data.sort.key}
+                            onChange={event => {
+                                const column = sortColumns.find(([key]) => key === event.target.value);
+                                if (column) sortBy(column[0]);
+                            }} className="min-h-10 min-w-0 rounded-lg border border-brand-border bg-brand-bg px-2">
+                            {sortColumns.map(([key,label]) => <option value={key} key={key}>{t(label)}</option>)}
+                        </select>
+                        <button className="size-10 rounded-lg border border-brand-border" onClick={() => sortBy(data.sort.key)}
+                            aria-label={pl ? 'Odwróć sortowanie' : 'Reverse sort'}>{data.sort.direction === 'asc' ? '↑' : '↓'}</button>
+                    </div>
+                    <label className="flex items-center gap-2 md:hidden"><input type="checkbox" checked={allPageSelected} disabled={!pageIds.length} onChange={togglePage}/>
+                        {language === 'pl' ? 'Zaznacz stronę' : 'Select page'}</label>
+                </div>
                 <BulkPalletActions pallets={selectedPallets} onClear={() => setSelectedIds([])} onCompleted={ids => setSelectedIds(current => current.filter(id => !ids.includes(id)))}/>
                 <div className="admin-table-frame relative overflow-hidden rounded-b-xl">
                 <div ref={tableScrollRef} className="admin-table-scroll relative max-h-[65dvh] overflow-auto">
-                    <table className="w-full border-collapse">
+                    {data.paginatedPallets.length === 0 && <div className="p-5 text-center text-sm text-brand-text-muted">
+                        {status.isLoadError ? <div role="alert" className="space-y-3">
+                            <p>{status.loadErrorMessage || t('fetch_error_banner')}</p>
+                            <button type="button" className="min-h-11 rounded-xl border border-brand-border px-4" disabled={status.isRefreshing} onClick={actions.handleRefreshPallets}>{t('lab_retry')}</button>
+                        </div> : status.isInitialLoading ? <div role="status" className="pallet-loading"><span className="sr-only">{t('lab_loading')}</span></div> : t('no_pallets_found')}
+                    </div>}
+                    <table hidden={data.paginatedPallets.length === 0} className="w-full border-collapse">
                         <thead>
                         <tr className="text-left"><th className="px-3 py-3"><input type="checkbox" name="select-page" aria-label={language === 'pl' ? 'Zaznacz bieżącą stronę' : 'Select current page'} checked={allPageSelected} disabled={!pageIds.length} ref={node => {if(node) node.indeterminate = !allPageSelected && pageIds.some(id => selectedIds.includes(id));}} onChange={togglePage}/></th>
                             <th aria-sort={data.sort.key === 'pallet_id' ? (data.sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'} className="px-3 py-3 text-xs uppercase font-bold tracking-wider text-brand-text-muted"><button type="button" onClick={() => sortBy('pallet_id')} className="flex items-center gap-1.5 whitespace-nowrap">{t('col_pallet_id')}<span aria-hidden="true">{data.sort.key === 'pallet_id' ? (data.sort.direction === 'asc' ? '↑' : '↓') : '↕'}</span></button></th>
@@ -375,46 +430,15 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                         </tr>
                         </thead>
                         <tbody className="divide-y divide-brand-border">
-                        {status.isLoadError && data.paginatedPallets.length === 0 ? (
-                            <tr>
-                                <td colSpan={11 - hiddenColumns.length} className="px-6 py-10 text-center">
-                                    <div role="alert" className="mx-auto flex max-w-md flex-col items-center gap-3">
-                                        <AlertCircle size={24} className="text-red-400" aria-hidden="true"/>
-                                        <p className="text-sm font-semibold text-red-300">{status.loadErrorMessage || t('fetch_error_banner')}</p>
-                                        <button
-                                            type="button"
-                                            onClick={actions.handleRefreshPallets}
-                                            disabled={status.isRefreshing}
-                                            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-brand-border bg-brand-bg px-3.5 text-xs font-bold text-brand-text transition-colors hover:border-brand-accent/50 hover:text-brand-accent disabled:opacity-50"
-                                        >
-                                            <RefreshCw size={14} aria-hidden="true" className={status.isRefreshing ? 'animate-spin' : ''}/>
-                                            {t('lab_retry')}
-                                        </button>
-                                    </div>
-                                </td>
-                            </tr>
-                        ) : status.isInitialLoading ? (
-                            <tr>
-                                <td colSpan={11 - hiddenColumns.length} className="px-6 py-10 text-center text-brand-text-muted" role="status">
-                                    {t('features_loading')}
-                                </td>
-                            </tr>
-                        ) : data.paginatedPallets.length === 0 ? (
-                            <tr>
-                                <td colSpan={11 - hiddenColumns.length} className="px-6 py-10 text-center text-brand-text-muted">
-                                    {t('no_pallets_found')}
-                                </td>
-                            </tr>
-                        ) : (
-                            data.paginatedPallets.map((p: Pallet) => {
+                        {data.paginatedPallets.map((p: Pallet) => {
                                 const maxC = p.max_cycles || 200;
                                 const currC = p.current_cycles || 0;
                                 const usagePercent = Math.min(100, Math.round((currC / maxC) * 100));
                                 const isLimitExceeded = currC >= maxC;
 
                                 return (
-                                    <tr key={p.pallet_id} className="hover:bg-brand-surface-high/30 transition-colors"><td className="px-3 py-3"><input type="checkbox" name="select-pallet" aria-label={`${language === 'pl' ? 'Zaznacz' : 'Select'} ${p.pallet_id}`} checked={selectedIds.includes(p.pallet_id)} onChange={() => toggleSelected(p.pallet_id)}/></td>
-                                        <td className="px-3 py-3 font-mono text-xs font-semibold whitespace-nowrap">
+                                    <tr data-edited={data.lastEdited === p.pallet_id} key={p.pallet_id} className="hover:bg-brand-surface-high/30 transition-colors"><td className="px-3 py-3"><input type="checkbox" name="select-pallet" aria-label={`${language === 'pl' ? 'Zaznacz' : 'Select'} ${p.pallet_id}`} checked={selectedIds.includes(p.pallet_id)} onChange={() => toggleSelected(p.pallet_id)}/></td>
+                                        <td data-label={t("col_pallet_id")} className="px-3 py-3 font-mono text-xs font-semibold whitespace-nowrap">
                                             <button
                                                 type="button"
                                                 onClick={() => openPalletHistory(p)}
@@ -424,12 +448,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                                             >
                                                 {p.pallet_id}
                                             </button>
+                                            <button type="button" className="ml-1 inline-flex align-middle rounded px-2 py-1 text-brand-text-muted hover:text-brand-accent"
+                                                title={language === 'pl' ? 'Kopiuj numer palety' : 'Copy pallet number'}
+                                                aria-label={(language === 'pl' ? 'Kopiuj numer palety ' : 'Copy pallet number ') + p.pallet_id}
+                                                onClick={async () => {
+                                                    const copied = await copyText(p.pallet_id);
+                                                    notify(copied ? (language === 'pl' ? 'Skopiowano' : 'Copied') : (language === 'pl' ? 'Błąd kopiowania' : 'Copy failed'), copied ? 'success' : 'error');
+                                                }}><Clipboard size={14} aria-hidden="true"/></button>
                                         </td>
-                                        <td hidden={hiddenColumns.includes('project')} className="px-3 py-3 text-xs font-medium text-brand-text">{p.project}</td>
-                                        <td hidden={hiddenColumns.includes('model')} className="px-3 py-3 text-xs font-medium text-brand-text">{p.model}</td>
-                                        <td hidden={hiddenColumns.includes('fis')} className="px-3 py-3 text-xs font-medium text-brand-text">{p.fis}</td>
-                                        <td hidden={hiddenColumns.includes('nests')} className="px-3 py-3 text-xs font-medium text-brand-text">{p.nests}</td>
-                                        <td hidden={hiddenColumns.includes('current_cycles')} className="px-3 py-3">
+                                        <td hidden={hiddenColumns.includes('project')} data-label={t('col_project')} className="px-3 py-3 text-xs font-medium text-brand-text">{p.project}</td>
+                                        <td hidden={hiddenColumns.includes('model')} data-label={t('col_model')} className="px-3 py-3 text-xs font-medium text-brand-text">{p.model}</td>
+                                        <td hidden={hiddenColumns.includes('fis')} data-label={t('col_fis')} className="px-3 py-3 text-xs font-medium text-brand-text">{p.fis}</td>
+                                        <td hidden={hiddenColumns.includes('nests')} data-label={t('col_nests')} className="px-3 py-3 text-xs font-medium text-brand-text">{p.nests}</td>
+                                        <td hidden={hiddenColumns.includes('current_cycles')} data-label={t('col_cycles')} className="px-3 py-3">
                                             <div className="w-28 flex flex-col gap-1">
                                                 <div className="flex justify-between text-xs font-mono">
                                                         <span
@@ -452,17 +483,17 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                                                 </div>
                                             </div>
                                         </td>
-                                        <td hidden={hiddenColumns.includes('status')} className="px-3 py-3">
+                                        <td hidden={hiddenColumns.includes('status')} data-label={t('col_status')} className="px-3 py-3">
                                             <PalletStatusSpan status={p.status as PalletStatus}
                                                               block_reason={p.block_reason}/>
                                         </td>
-                                        <td hidden={hiddenColumns.includes('created_by')} className="px-3 py-3">
+                                        <td hidden={hiddenColumns.includes('created_by')} data-label={t('col_operator')} className="px-3 py-3">
                                             <div className="flex flex-col">
                                                     <span
                                                         className="text-xs font-medium text-brand-text whitespace-nowrap">{p.created_by}</span>
                                             </div>
                                         </td>
-                                        <td hidden={hiddenColumns.includes('created_at')} className="px-3 py-3 whitespace-nowrap text-xs text-brand-text-muted">
+                                        <td hidden={hiddenColumns.includes('created_at')} data-label={t('col_created_at')} className="px-3 py-3 whitespace-nowrap text-xs text-brand-text-muted">
                                             {p.created_at && Number.isFinite(Date.parse(p.created_at))
                                                 ? new Date(p.created_at).toLocaleString(language)
                                                 : t('value_not_available')}
@@ -535,8 +566,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                                         </td>
                                     </tr>
                                 );
-                            })
-                        )}
+                            })}
                         </tbody>
                     </table>
                 </div>
@@ -559,7 +589,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
             <ModalPresence>
             {data.isAddOpen && (
                 <ModalTransition
-                    onBackdropClick={() => { if (!status.isSubmitting) actions.setIsAddOpen(false); }}
+                    onBackdropClick={() => { if (!status.isSubmitting) confirmClose(() => actions.setIsAddOpen(false)); }}
                     className="p-2 sm:p-4"
                 >
                     <div
@@ -581,7 +611,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                             </h3>
                             <button
                                 className="w-8 h-8 rounded-xl flex items-center justify-center text-brand-text-muted hover:text-red-400 hover:bg-red-500/10 transition-all disabled:opacity-40"
-                                onClick={() => { if (!status.isSubmitting) actions.setIsAddOpen(false); }}
+                                onClick={() => { if (!status.isSubmitting) confirmClose(() => actions.setIsAddOpen(false)); }}
                                 disabled={status.isSubmitting}
                                 type="button"
                                 aria-label={t('btn_cancel')}
@@ -669,10 +699,10 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                                 {['WSM', 'SSM', 'COAT'].map(machine => <option key={machine}>{machine}</option>)}
                             </SelectField>
                             {/* Sekcja parametrów technicznych: Cykle, Gniazda, FIS */}
-                            <div className="grid grid-cols-3 gap-3">
+                            <div className="grid grid-cols-1 min-[480px]:grid-cols-3 items-end gap-3">
                                 <InputField
                                     label={t('label_max_cycles')}
-                                    labelClassName="text-xs font-bold text-brand-text-muted uppercase tracking-wider block truncate"
+                                    labelClassName="text-xs font-bold text-brand-text-muted uppercase tracking-wider block wrap-anywhere"
                                     type="number"
                                     value={data.newMaxCycles}
                                     onChange={(e) => actions.setNewMaxCycles(e.target.value)}
@@ -682,7 +712,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
 
                                 <InputField
                                     label={t('label_nests')}
-                                    labelClassName="text-xs font-bold text-brand-text-muted uppercase tracking-wider block truncate"
+                                    labelClassName="text-xs font-bold text-brand-text-muted uppercase tracking-wider block wrap-anywhere"
                                     type="number"
                                     value={data.newNests}
                                     onChange={(e) => actions.setNewNests(e.target.value)}
@@ -692,7 +722,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
 
                                 <SelectField
                                     label={t('label_fis')}
-                                    labelClassName="text-xs font-bold text-brand-text-muted uppercase tracking-wider block truncate"
+                                    labelClassName="text-xs font-bold text-brand-text-muted uppercase tracking-wider block wrap-anywhere"
                                     monospace
                                     value={data.newFis}
                                     onChange={(e) => actions.setNewFis(e.target.value)}
@@ -776,7 +806,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                             {/* Stopka z przyciskami akcji */}
                             <div className="add-pallet-modal-footer shrink-0 bg-brand-surface">
                                 <ModalFormActions
-                                    onCancel={() => actions.setIsAddOpen(false)}
+                                    onCancel={() => confirmClose(() => actions.setIsAddOpen(false))}
                                     submitLabel={t('btn_save')}
                                     isSubmitting={status.isSubmitting}
                                     submitDisabled={!isAddPalletValid}
@@ -792,7 +822,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
             <ModalPresence>
             {data.isEditOpen && data.selectedPalletForEdit && (
                 <ModalTransition
-                    onBackdropClick={() => { if (!status.isSubmitting) actions.setIsEditOpen(false); }}
+                    onBackdropClick={() => { if (!status.isSubmitting) confirmClose(() => actions.setIsEditOpen(false)); }}
                     className="overflow-y-auto"
                 >
                     <div
@@ -810,7 +840,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                             </h3>
                             <button
                                 className="w-8 h-8 rounded-xl flex items-center justify-center text-brand-text-muted hover:text-red-400 hover:bg-red-500/10 transition-all disabled:opacity-40"
-                                onClick={() => { if (!status.isSubmitting) actions.setIsEditOpen(false); }}
+                                onClick={() => { if (!status.isSubmitting) confirmClose(() => actions.setIsEditOpen(false)); }}
                                 disabled={status.isSubmitting}
                                 type="button"
                                 aria-label={t('btn_cancel')}
@@ -822,11 +852,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                         <ErrorAlert message={data.editError}/>
 
                         {/* Formularz edycji */}
-                        <form onSubmit={actions.handleUpdatePallet} className="p-6 space-y-6">
+                        <form onSubmit={actions.handleUpdatePallet} className="p-4 sm:p-6 space-y-3 sm:space-y-6">
 
                             {/* Informacje o palecie (odczyt) */}
                             <div
-                                className="grid grid-cols-3 gap-3 bg-brand-bg p-3 rounded-xl border border-brand-border">
+                                className="grid grid-cols-2 sm:grid-cols-3 gap-3 wrap-anywhere [&>div:last-child]:col-span-full sm:[&>div:last-child]:col-span-1 bg-brand-bg p-3 rounded-xl border border-brand-border">
                                 <div>
                                     <span
                                         className="text-xs uppercase font-bold text-brand-text-muted block">{t('col_pallet_id')}</span>
@@ -851,10 +881,10 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                                 {['WSM', 'SSM', 'COAT'].map(machine => <option key={machine}>{machine}</option>)}
                             </SelectField>
                             {/* Sekcja parametrów technicznych: FIS, Gniazda (nests), Limit Cykli (max_cycles) */}
-                            <div className="grid grid-cols-3 gap-3">
+                            <div className="grid grid-cols-1 min-[480px]:grid-cols-3 items-end gap-3">
                                 <SelectField
                                     label={t('label_fis')}
-                                    labelClassName="text-xs font-bold text-brand-text-muted uppercase tracking-wider block truncate"
+                                    labelClassName="text-xs font-bold text-brand-text-muted uppercase tracking-wider block wrap-anywhere"
                                     monospace
                                     value={data.editFis}
                                     onChange={(e) => actions.setEditFis(e.target.value)}
@@ -866,7 +896,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
 
                                 <InputField
                                     label={t('label_nests')}
-                                    labelClassName="text-xs font-bold text-brand-text-muted uppercase tracking-wider block truncate"
+                                    labelClassName="text-xs font-bold text-brand-text-muted uppercase tracking-wider block wrap-anywhere"
                                     type="number"
                                     value={data.editNests}
                                     onChange={(e) => actions.setEditNests(e.target.value)}
@@ -876,7 +906,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
 
                                 <InputField
                                     label={t('label_max_cycles')}
-                                    labelClassName="text-xs font-bold text-brand-text-muted uppercase tracking-wider block truncate"
+                                    labelClassName="text-xs font-bold text-brand-text-muted uppercase tracking-wider block wrap-anywhere"
                                     type="number"
                                     value={data.editMaxCycles}
                                     onChange={(e) => actions.setEditMaxCycles(e.target.value)}
@@ -912,7 +942,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
 
                             {/* Stopka z przyciskami akcji */}
                             <ModalFormActions
-                                onCancel={() => actions.setIsEditOpen(false)}
+                                onCancel={() => confirmClose(() => actions.setIsEditOpen(false))}
                                 submitLabel={t('btn_save')}
                                 isSubmitting={status.isSubmitting}
                             />
@@ -927,7 +957,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
             {data.isBlockOpen && data.selectedPalletForBlock && (
                 <ModalTransition
                     onBackdropClick={() => {
-                        if (!status.isSubmitting) actions.setIsBlockOpen(false);
+                        if (!status.isSubmitting) confirmClose(() => actions.setIsBlockOpen(false));
                     }}
                 >
                     <div
@@ -937,7 +967,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                                 <ShieldAlert size={20}/>
                                 {t('btn_block')} {data.selectedPalletForBlock.pallet_id}
                             </h3>
-                            <button type="button" onClick={() => { if (!status.isSubmitting) actions.setIsBlockOpen(false); }}
+                            <button type="button" onClick={() => { if (!status.isSubmitting) confirmClose(() => actions.setIsBlockOpen(false)); }}
                                     disabled={status.isSubmitting}
                                     aria-label={t('btn_cancel')}
                                     className="text-brand-text-muted hover:text-brand-text disabled:opacity-40">
@@ -961,7 +991,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                             </div>
 
                             <ModalFormActions
-                                onCancel={() => actions.setIsBlockOpen(false)}
+                                onCancel={() => confirmClose(() => actions.setIsBlockOpen(false))}
                                 submitLabel={t('btn_block')}
                                 submittingLabel={t('saving')}
                                 isSubmitting={status.isSubmitting}
@@ -1022,7 +1052,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
             </ModalPresence>
 
             <ModalPresence>
-                {data.selectedPalletForUnblock && <ModalTransition onBackdropClick={actions.closeUnblock}>
+                {data.selectedPalletForUnblock && <ModalTransition onBackdropClick={() => confirmClose(actions.closeUnblock)}>
                     <section role="dialog" aria-modal="true" aria-labelledby="unblock-title" aria-describedby="unblock-description"
                         className="w-full max-w-md space-y-4 rounded-2xl border border-emerald-400/30 bg-brand-surface p-6 shadow-2xl">
                         <h2 id="unblock-title" className="text-xl font-black text-emerald-300">{t('btn_unblock')} · {data.selectedPalletForUnblock.pallet_id}</h2>
@@ -1033,7 +1063,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = (props) => {
                         </div>
                         <TextareaField label={t('unblock_comment')} value={data.unblockComment} onChange={e => actions.setUnblockComment(e.target.value)} required maxLength={1000} disabled={status.isSubmitting} />
                         {data.unblockError && <p role="alert" className="rounded-lg border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-200">{data.unblockError}</p>}
-                        <ModalFormActions onCancel={actions.closeUnblock} autoFocusCancel submitType="button"
+                        <ModalFormActions onCancel={() => confirmClose(actions.closeUnblock)} autoFocusCancel submitType="button"
                             onSubmit={actions.handleConfirmUnblock} submitLabel={t('btn_unblock')}
                             isSubmitting={status.isSubmitting} submitDisabled={!data.unblockComment.trim()}/>
                     </section>

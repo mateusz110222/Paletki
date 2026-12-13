@@ -94,7 +94,7 @@ export const LoginView: React.FC = () => {
                                     autoComplete="username"
                                     value={username}
                                     onChange={(e) => setUsername(e.target.value)}
-                                    placeholder={t('login_username_placeholder')}
+                                    placeholder={t('login_username_label')}
                                     className="w-full bg-brand-bg border border-brand-border rounded-xl py-2.5 sm:py-3 pl-10 pr-4 text-sm font-mono text-brand-text placeholder:text-xs sm:placeholder:text-sm placeholder:text-brand-text-muted focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/30 outline-none transition-all"
                                 />
                             </div>
@@ -116,7 +116,7 @@ export const LoginView: React.FC = () => {
                                     autoComplete="current-password"
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
-                                    placeholder={t('login_password_placeholder')}
+                                    placeholder="••••••••"
                                     className="w-full bg-brand-bg border border-brand-border rounded-xl py-2.5 sm:py-3 pl-10 pr-11 text-sm text-brand-text placeholder:text-brand-text-muted focus:border-brand-accent/60 focus:ring-2 focus:ring-brand-accent/30 outline-none transition-all"
                                 />
                                 <button

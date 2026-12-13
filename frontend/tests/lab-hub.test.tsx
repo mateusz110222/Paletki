@@ -9,6 +9,6 @@ test('LAB offers the pallet table, scanner and FIS blocking settings', async con
     context.after(() => {Reflect.deleteProperty(globalThis, 'window');});
     const {LabView} = await import('../src/views/LabView');
     const html = renderToStaticMarkup(<LanguageProvider><MemoryRouter><LabView/></MemoryRouter></LanguageProvider>);
-    assert.deepEqual(Array.from(html.matchAll(/href="([^"]+)"/g), match => match[1]), ['/lab/table', '/lab/scan', '/lab/blocking']);
-    assert.match(html, /@min-\[43rem\]:\[&amp;&gt;a:last-child\]:col-\[2\/span_2\]/);
+    assert.deepEqual(Array.from(html.matchAll(/href="([^"]+)"/g), match => match[1]), ['/lab/table', '/lab/scan', '/lab/blocking', '/lab/history']);
+    assert.match(html, /Historia zmian/);
 });

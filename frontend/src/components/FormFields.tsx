@@ -17,10 +17,18 @@ export function RequiredMark() {
 function Field({label, fieldClassName = 'flex flex-col gap-1.5',
     labelClassName = 'text-xs font-bold text-brand-text-muted uppercase tracking-wider',
     id, required, children}: FieldProps & {id: string; required?: boolean; children: ReactNode}) {
+    const [error,setError] = React.useState('');
     return (
-        <div className={fieldClassName}>
+        <div className={fieldClassName} onBlur={e => {
+            const control = e.target as HTMLInputElement;
+            if (control.id === id) {
+                setError(control.validationMessage);
+                control.setAttribute('aria-invalid',String(!control.validity.valid));
+            }
+        }} onInput={e => { setError(''); (e.target as HTMLElement).removeAttribute('aria-invalid'); }} onInvalid={e => setError((e.target as HTMLInputElement).validationMessage)}>
             <label htmlFor={id} className={labelClassName}>{label}{required && <RequiredMark/>}</label>
             {children}
+            {error && <span role="alert" className="text-xs font-semibold text-rose-400">{error}</span>}
         </div>
     );
 }

@@ -74,10 +74,10 @@ export function DisplayPreferences({account}: {account?: Account}) {
     const initials = account?.name.trim().split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase(language);
     return (
         <details ref={details} className="group relative min-w-0 max-w-full open:z-40">
-            <summary ref={trigger} className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl border border-brand-border bg-brand-surface px-2.5 py-1.5 text-sm font-semibold text-brand-text hover:bg-brand-surface-high [&::-webkit-details-marker]:hidden">
+            <summary aria-label={account?.name || t("display_preferences")} ref={trigger} className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-xl border border-brand-border bg-brand-surface px-2.5 py-1.5 text-sm font-semibold text-brand-text hover:bg-brand-surface-high [&::-webkit-details-marker]:hidden">
                 {account ? <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-lg bg-brand-accent/15 text-xs font-bold text-indigo-200">{initials}</span>
                     : <Settings2 size={17} aria-hidden="true" className="shrink-0 text-indigo-200"/>}
-                <span className="min-w-0 truncate">{account?.name || t('display_preferences')}</span>
+                <span className={account ? "hidden sm:block min-w-0 truncate" : "truncate"}>{account?.name || t('display_preferences')}</span>
                 <ChevronDown size={15} aria-hidden="true" className="shrink-0 text-brand-text-muted transition-transform duration-200 group-open:rotate-180"/>
             </summary>
             <div className="ui-dropdown-panel fixed inset-x-3 mt-2 max-h-[min(24rem,65dvh)] space-y-3 overflow-y-auto rounded-xl border border-brand-border bg-brand-surface p-3 text-brand-text shadow-xl md:absolute md:inset-x-auto md:end-0 md:top-full md:w-80">

@@ -15,6 +15,7 @@ export interface StrainPallet {
     measured_on: string | null;
     due_on: string | null;
     strain_status: StrainStatus;
+    effective_blocking: boolean;
 }
 
 interface StrainMeasurement {
@@ -41,9 +42,9 @@ export const GetStrainPallets = api(
         requireLabUser(params.acceptLanguage);
         const today = await db.queryRow<{today: string}>`SELECT to_char(statement_timestamp() AT TIME ZONE 'Europe/Warsaw', 'YYYY-MM-DD') AS today`;
         const pallets = await db.queryAll<StrainPallet>`
-            SELECT pallet_id, project, model, to_char(measured_on, 'YYYY-MM-DD') AS measured_on,
-                   to_char(due_on, 'YYYY-MM-DD') AS due_on, strain_status
-            FROM pallet_strain_status
+            SELECT s.pallet_id, s.project, s.model, to_char(s.measured_on, 'YYYY-MM-DD') AS measured_on,
+                   to_char(s.due_on, 'YYYY-MM-DD') AS due_on, s.strain_status, e.blocking AS effective_blocking
+            FROM pallet_strain_status s JOIN pallet_strain_enforcement e ON e.id = s.id
             ORDER BY due_on NULLS FIRST, pallet_id
         `;
         return {pallets, today: today!.today, blocking: await readGlobalStrainBlocking()};

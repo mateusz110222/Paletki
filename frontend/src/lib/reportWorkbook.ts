@@ -7,7 +7,7 @@ export interface WorkbookLabels {
 
 const formatDate = (value: string) => new Date(value).toLocaleString('sv-SE', {timeZone: 'Europe/Warsaw'});
 
-function writeWorkbook(sheet: string, headers: string[], rows: string[][], widths: number[], wrapColumns: number[]): Promise<Blob> {
+export function writeWorkbook(sheet: string, headers: string[], rows: string[][], widths: number[], wrapColumns: number[]): Promise<Blob> {
     const data: SheetData = [headers.map(value => ({value, type: String, fontWeight: 'bold',
         color: '#FFFFFF', backgroundColor: '#172B3A'}))];
     for (const row of rows) {

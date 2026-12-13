@@ -23,15 +23,25 @@ export const useAdminPanel = ({
                               }: UseAdminPanelProps) => {
     const notify = useToast();
     const {t, language} = useTranslation();
-    const {apiClient} = useAuth();
+    const {apiClient, user} = useAuth();
+    const storageKey = 'admin.page.' + user?.username;
+    const search = typeof window === 'undefined' ? '' : window.location.search;
+    const [savedPage] = useState(() => {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
+            return {page: saved.search === search && Number.isSafeInteger(saved.page) && saved.page > 0 ? Number(saved.page) : 1,
+                size: [25,50,100,200].includes(saved.size) ? Number(saved.size) : 50};
+        } catch { return {page:1, size:50}; }
+    });
     const queryClient = useQueryClient();
 
-    const [searchTerm, setSearchTerm] = useState('');
-    const [selectedProject, setSelectedProject] = useState('ALL');
-    const [selectedModel, setSelectedModel] = useState('ALL');
-    const [selectedStatus, setSelectedStatus] = useState('ALL');
-    const [selectedMachine, setSelectedMachine] = useState('ALL');
-    const [selectedFis, setSelectedFis] = useState('ALL');
+    const initial = new URLSearchParams(search);
+    const [searchTerm, setSearchTerm] = useState(initial.get('searchTerm') || '');
+    const [selectedProject, setSelectedProject] = useState(initial.get('project') || 'ALL');
+    const [selectedModel, setSelectedModel] = useState(initial.get('model') || 'ALL');
+    const [selectedStatus, setSelectedStatus] = useState(initial.get('status') || 'ALL');
+    const [selectedMachine, setSelectedMachine] = useState(initial.get('machine') || 'ALL');
+    const [selectedFis, setSelectedFis] = useState(initial.get('fis') || 'ALL');
 
     // Modals state
     const [isAddOpen, setIsAddOpen] = useState(false);
@@ -92,33 +102,19 @@ export const useAdminPanel = ({
         postBroadcastMessage({type: 'table:preferences', sort: value});
         setCurrentPage(1);
     };
-    const [pageSize, setPageSize] = useState(50);
-    const [currentPage, setCurrentPage] = useState(1);
+    const [pageSize, setPageSize] = useState(savedPage.size);
+    const [lastEdited, setLastEdited] = useState('');
+    const [currentPage, setCurrentPage] = useState(savedPage.page);
+    const previousSearch = useRef(search);
+    useEffect(() => {
+        if (previousSearch.current !== search) {
+            previousSearch.current = search;
+            setCurrentPage(1);
+            return;
+        }
+        try { sessionStorage.setItem(storageKey, JSON.stringify({page:currentPage, size:pageSize, search})); } catch { /* optional */ }
+    },[currentPage,pageSize,search,storageKey]);
 
-    const updateSearchTerm = useCallback((term: string) => {
-        setSearchTerm(term);
-        setCurrentPage(1);
-    }, []);
-    const updateSelectedProject = useCallback((project: string) => {
-        setSelectedProject(project);
-        setCurrentPage(1);
-    }, []);
-    const updateSelectedModel = useCallback((model: string) => {
-        setSelectedModel(model);
-        setCurrentPage(1);
-    }, []);
-    const updateSelectedStatus = useCallback((status: string) => {
-        setSelectedStatus(status);
-        setCurrentPage(1);
-    }, []);
-    const updateSelectedMachine = useCallback((machine: string) => {
-        setSelectedMachine(machine);
-        setCurrentPage(1);
-    }, []);
-    const updateSelectedFis = useCallback((fis: string) => {
-        setSelectedFis(fis);
-        setCurrentPage(1);
-    }, []);
     const updatePageSize = useCallback((size: number) => {
         setPageSize(size);
         setCurrentPage(1);
@@ -474,6 +470,7 @@ export const useAdminPanel = ({
                 return;
             }
             await apiClient.pallet.UpdatePallet(selectedPalletForEdit.pallet_id, {
+                expected_updated_at: selectedPalletForEdit.updated_at,
                 machine: editMachine,
                 fis: fisVal,
                 nests: nestsVal,
@@ -484,6 +481,7 @@ export const useAdminPanel = ({
             });
 
             await fetchPallets();
+            setLastEdited(selectedPalletForEdit.pallet_id);
             setIsEditOpen(false);
             notify(language === 'pl' ? 'Operacja zakończona pomyślnie.' : 'Operation completed successfully.');
             setSelectedPalletForEdit(null);
@@ -591,6 +589,7 @@ export const useAdminPanel = ({
             availablePalletsPercentage,
             paginatedPallets,
             pageSize,
+            lastEdited,
             currentPage: safeCurrentPage,
             totalPages,
             availableModels,
@@ -606,12 +605,12 @@ export const useAdminPanel = ({
             hasSummary: Boolean(pageQuery.data?.summary),
         },
         actions: {
-            setSearchTerm: updateSearchTerm,
-            setSelectedProject: updateSelectedProject,
-            setSelectedModel: updateSelectedModel,
-            setSelectedStatus: updateSelectedStatus,
-            setSelectedMachine: updateSelectedMachine,
-            setSelectedFis: updateSelectedFis,
+            setSearchTerm,
+            setSelectedProject,
+            setSelectedModel,
+            setSelectedStatus,
+            setSelectedMachine,
+            setSelectedFis,
             setCurrentPage,
             setSort: updateSort,
             setIsAddOpen: (open: boolean) => {

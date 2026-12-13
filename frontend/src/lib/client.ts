@@ -260,6 +260,7 @@ export namespace pallet {
     }
 
     export interface ChangeStatusParams {
+        expected_updated_at?: string
         "pallet_id": shared.PalletID
         "block_reason": shared.AuditReason
         "new_status": shared.PalletStatus
@@ -289,6 +290,7 @@ export namespace pallet {
     }
 
     export interface StrainPallet {
+        effective_blocking: boolean
         "pallet_id": string
         project: string
         model: string
@@ -336,6 +338,7 @@ export namespace pallet {
 
     export interface PalletPageParams {
         limit?: number
+        "maintenance_only"?: boolean
         "after_id"?: number
         offset?: number
         query?: string
@@ -367,6 +370,7 @@ export namespace pallet {
     }
 
     export interface UpdatePalletParams {
+        expected_updated_at?: string
         machine?: "WSM" | "SSM" | "COAT"
         fis?: shared.FisUnit | null
         nests?: shared.NestCount | null
@@ -427,6 +431,10 @@ export namespace pallet {
         public async ConfirmPalletWashing(params: {pallet_id: string; expected_cycles: number; expected_updated_at: string; comment?: string; acceptLanguage?: string}): Promise<{pallet: shared.Pallet; reset: boolean}> {
             const {acceptLanguage, ...body} = params;
             const resp = await this.baseClient.callTypedAPI('POST', '/pallets/confirm-washing', JSON.stringify(body), {headers: makeRecord({'accept-language': acceptLanguage})}); return await resp.json();
+        }
+        public async GetSyncMonitor(ids: string[], group?:string, offset?:number): Promise<import('@backend/shared/monitor').SyncMonitor> {
+            const resp = await this.baseClient.callTypedAPI('POST', '/pallets/sync-monitor', JSON.stringify({ids,group,offset}));
+            return await resp.json();
         }
         public async GetDefects(): Promise<{defects: import('@backend/shared/types').Defect[]}> {
             const resp = await this.baseClient.callTypedAPI('GET', '/defects'); return await resp.json();
@@ -597,6 +605,7 @@ export namespace pallet {
                 "new_status":   params["new_status"],
                 "pallet_id":    params["pallet_id"],
                 "reset_cycles": params["reset_cycles"],
+                "expected_updated_at": params.expected_updated_at,
             }
 
             await this.baseClient.callTypedAPI("POST", `/pallets/change-status`, JSON.stringify(body), {headers})
@@ -674,6 +683,7 @@ export namespace pallet {
             })
 
             const query = makeRecord<string, string | string[]>({
+                "maintenance_only": params.maintenance_only ? "true" : undefined,
                 "after_id": params["after_id"] === undefined ? undefined : String(params["after_id"]),
                 limit:      params.limit === undefined ? undefined : String(params.limit),
                 offset:     params.offset === undefined ? undefined : String(params.offset),
@@ -758,6 +768,7 @@ export namespace pallet {
 
             // Construct the body with only the fields which we want encoded within the body (excluding query string or header fields)
             const body: Record<string, any> = {
+                expected_updated_at: params.expected_updated_at,
                 machine: params.machine,
                 "block_reason": params["block_reason"],
                 fis:            params.fis,

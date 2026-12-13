@@ -898,19 +898,48 @@ details[open] > .ui-disclosure-panel,
   }
 }
 
-html[data-modal-open],
-html[data-modal-open] body,
-html:has(dialog:modal),
-html:has(dialog:modal) body {
+/* A scroll container on body would detach the sticky sidebar from the viewport. */
+html[data-modal-open], html:has(dialog:modal) {
   overflow: hidden;
 }
 
-html[data-modal-open]::-webkit-scrollbar,
-html[data-modal-open] body::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
+.staff-screen { --row-gap: .75rem; }
+html[data-density="compact"] .staff-screen { --row-gap: .375rem; }
+@media (min-width: 48rem) {
+  .staff-main tbody td { padding-block: var(--row-gap); }
+  .staff-main thead th { position: sticky; top: 0; z-index: 2; background: var(--color-brand-surface-high); }
+  .staff-main thead th.sticky { z-index: 3; }
 }
+.staff-main tbody tr:is(:focus-within,:has(input:checked),[data-edited=true]) {
+  background: color-mix(in srgb,var(--color-brand-accent) 12%,var(--color-brand-surface));
+  box-shadow: inset 3px 0 var(--color-brand-accent);
+}
+@media (max-width: 47.99rem) {
+  .admin-table-scroll table, .admin-table-scroll tbody, .report-table, .report-table tbody { display: block; min-width: 0; }
+  .admin-table-scroll table thead { display:none; }
+  html[data-density="compact"] .admin-table-scroll tbody tr { padding:.625rem; gap:.3rem; }
+  table.report-table thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .admin-table-scroll tbody tr, .report-table tbody tr {
+    display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .5rem; padding: 1rem;
+  }
+  .admin-table-scroll tbody td, .report-table tbody td {
+    position: static; white-space: normal; overflow-wrap: anywhere; min-width: 0; padding: 0; border: 0;
+  }
+  .admin-table-scroll tbody td:is(:last-child,[colspan]), .report-table tbody td:nth-child(7) { grid-column: 1/-1; }
+  .admin-table-scroll tbody td:last-child > div { flex-wrap: wrap; justify-content: flex-start; }
+  .admin-table-scroll tbody td[data-label]::before, .report-table tbody td[data-label]::before {
+    content: attr(data-label); display: block; color: var(--color-brand-text-muted); font-size: .75rem; margin-bottom: .15rem;
+  }
+  .admin-table-frame::after { display: none; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  details[open] > :not(summary) { animation: section-reveal 160ms ease-out; }
+  .pallet-loading { animation: pulse 1.6s ease-in-out infinite; }
+}
+.pallet-loading { height: 4.5rem; border-radius: .75rem; background: repeating-linear-gradient(to bottom,var(--color-brand-surface-high) 0 12px, transparent 12px 26px); }
+:where(input,textarea,select)[aria-invalid=true] { border-color: var(--color-rose-400); }
 
 @layer base {
   :where(button, a, input, select, textarea) {
@@ -994,7 +1023,7 @@ html[data-modal-open] body::-webkit-scrollbar {
 
 @supports selector(::-webkit-scrollbar) {
   .admin-table-scroll::-webkit-scrollbar-track:vertical {
-    margin-top: var(--admin-header-height, 3rem);
+    margin-top: calc(var(--admin-header-height, 3rem) + 1px);
   }
 
   .admin-table-frame::after {
@@ -1006,7 +1035,7 @@ html[data-modal-open] body::-webkit-scrollbar {
     width: var(--admin-scrollbar-width, 0px);
     height: var(--admin-header-height, 3rem);
     background: var(--color-brand-surface-high);
-    border-bottom: 1px solid var(--color-brand-border);
+    box-shadow: 0 1px 0 var(--color-brand-border);
     pointer-events: none;
   }
 }
@@ -1033,4 +1062,22 @@ html::backdrop { background: var(--color-brand-bg); }
   select.history-select-with-icon:not([multiple]):not([size]) {
     padding-left: 2.5rem !important;
   }
+}
+
+.staff-screen aside[data-compact="true"] { width: 5rem; }
+.staff-screen aside[data-compact="true"] > div:first-child { justify-content:center; }
+.staff-screen aside[data-compact="true"] > div:last-child { display:none; }
+.staff-screen aside[data-compact="true"] nav { padding: .5rem; }
+.staff-screen aside[data-compact="true"] .app-nav-link { font-size:0; letter-spacing:0; gap:0; justify-content:center; }
+.staff-screen aside[data-compact="true"] .app-nav-link svg { width:1.2rem; height:1.2rem; }
+
+@media (max-width: 47.99rem) {
+  .admin-table-scroll table[hidden], .admin-table-scroll td[hidden] { display:none; }
+  .report-table td > *, .admin-table-scroll td > * { white-space: normal; overflow-wrap: anywhere; }
+}
+
+:root[data-theme="light"] .staff-screen .text-brand-text-muted { color:#40516a; }
+@media (max-width: 39.99rem) {
+  .modal-panel input, .modal-panel select, .modal-panel textarea { font-size: 1rem; }
+  .modal-panel h2 { overflow-wrap: anywhere; }
 }

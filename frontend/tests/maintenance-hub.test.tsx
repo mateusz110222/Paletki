@@ -1,3 +1,4 @@
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {renderToStaticMarkup} from 'react-dom/server';
@@ -23,7 +24,7 @@ test('pallet history uses the previous entry for every in-app source and a fallb
     ]);
     const renderHistoryHeader = (initialEntries: React.ComponentProps<typeof MemoryRouter>['initialEntries']) => renderToStaticMarkup(
         <LanguageProvider><AuthProvider><MemoryRouter initialEntries={initialEntries}>
-            <MainLayout/>
+            <QueryClientProvider client={new QueryClient()}><MainLayout/></QueryClientProvider>
         </MemoryRouter></AuthProvider></LanguageProvider>,
     );
 

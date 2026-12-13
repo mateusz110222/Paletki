@@ -28,6 +28,7 @@ const DashboardHubView = dashboardsBundle.view('DashboardHubView');
 const MaintenanceHubView = maintenanceBundle.view('MaintenanceHubView');
 const DefectCatalogView = maintenanceBundle.view('DefectCatalogView');
 const ReportsView = maintenanceBundle.view('ReportsView');
+const FisOutboxView = adminBundle.view('FisOutboxView');
 const AdminPanel = adminBundle.view('AdminPanelView');
 const OperatorPanel = operatorBundle.view('OperatorPanelView');
 const MaintenancePanel = maintenanceBundle.view('MaintenancePanelView');
@@ -40,6 +41,7 @@ const documentationBundle = lazyBundle(() => import('../views/DocumentationView.
 const labBundle = lazyBundle(() => import('../views/LabView.tsx'));
 const DocumentationView = documentationBundle.view('DocumentationView');
 const LabView = labBundle.view('LabView');
+const LabHistoryView = labBundle.view('LabHistoryView');
 const LabBlockingView = labBundle.view('LabBlockingView');
 
 export const AppRoutes: React.FC = () => {
@@ -82,9 +84,9 @@ const AuthenticatedRoutes: React.FC = () => {
     const {apiClient, canManagePallets, isMaintenanceOnly, canAccessMaintenance, canAccessLab, defaultPath} = useAuth();
     const {language, t} = useTranslation();
     const pathname = useLocation().pathname;
-    const needsPallets = pathname === '/maintenance/service' && canAccessMaintenance;
+    const needsPallets = (pathname === '/maintenance/service' || pathname === '/maintenance') && canAccessMaintenance;
     const needsCatalog = pathname === '/admin' && canManagePallets;
-    const palletsKey = useMemo(() => ['pallets', language] as const, [language]);
+    const palletsKey = useMemo(() => ['pallets', 'maintenance', language] as const, [language]);
     const projectsKey = useMemo(() => ['projects', language] as const, [language]);
     const modelsKey = useMemo(() => ['models', language] as const, [language]);
 
@@ -94,7 +96,7 @@ const AuthenticatedRoutes: React.FC = () => {
         queryFn: async () => {
             const records = await loadPalletPages(afterId => apiClient.pallet.GetAllPallets({
                 limit: 200,
-                after_id: afterId,
+                after_id: afterId, maintenance_only: true,
                 acceptLanguage: language,
             }));
             const pallets = records.map(asPallet);
@@ -142,6 +144,7 @@ const AuthenticatedRoutes: React.FC = () => {
                     <>
                         <Route
                             path="/catalog" element={<CatalogView/>}/>
+                        <Route path="/fis-outbox" element={<FisOutboxView/>}/>
                         <Route
                             path="/admin"
                             element={<AdminPanel projects={projects} models={models}/>}
@@ -163,11 +166,12 @@ const AuthenticatedRoutes: React.FC = () => {
                     <Route path="/lab" element={<LabView/>}/>
                     <Route path="/lab/table" element={<LabView mode="table"/>}/>
                     <Route path="/lab/scan" element={<LabView mode="scan"/>}/>
+                    <Route path="/lab/history" element={<LabHistoryView/>}/>
                     <Route path="/lab/blocking" element={<LabBlockingView/>}/>
                 </>}
                 {canAccessMaintenance && (
                     <>
-                        <Route path="/maintenance" element={<MaintenanceHubView/>}/>
+                        <Route path="/maintenance" element={<MaintenanceHubView pallets={palletsQuery.isSuccess ? pallets : undefined}/>}/>
                         <Route path="/maintenance/service" element={<MaintenancePanel pallets={pallets}
                             inventoryState={palletsQuery.data ? 'ready' : palletsQuery.isError ? 'error' : 'loading'}/>}/>
                         <Route path="/maintenance/washing" element={<WashingScannerView/>}/>

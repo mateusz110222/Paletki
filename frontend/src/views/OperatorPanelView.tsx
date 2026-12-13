@@ -11,7 +11,7 @@ import { RequiredMark, SelectField, TextareaField } from '../components/FormFiel
 
 export const OperatorPanelView: React.FC = () => {
     const { data, actions } = useOperatorPanel();
-    const { t } = useTranslation();
+    const { t, language } = useTranslation();
     const reportingWashing = data.pendingFault?.status === 'Washing_Required';
     const alreadyWashing = data.activePallet?.status === 'Washing_Required';
 
@@ -70,7 +70,7 @@ export const OperatorPanelView: React.FC = () => {
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2.5">
+                <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
                     {/* Regulacja poziomu głośności (Cicho / Normalnie / Hala) */}
                     {data.soundEnabled && (
                         <button
@@ -204,12 +204,12 @@ export const OperatorPanelView: React.FC = () => {
 
                         <div className="space-y-1">
                             <h2 className="text-2xl xl:text-3xl font-black text-brand-text uppercase tracking-tight">{t('op_scanner_title')}</h2>
-                            <p className="text-brand-text-muted text-xs xl:text-sm font-medium">{t('op_scanner_subtitle')}</p>
+                            <p id="pallet-scanner-help" className="text-brand-text-muted text-xs xl:text-sm font-medium">{t('op_scan_help')}</p>
                         </div>
 
                         <form id={"scanner-form"} onSubmit={(e) => actions.handleScanSubmit(e)}
                             className="w-full max-w-md space-y-2.5 xl:space-y-3">
-                            <label htmlFor="pallet-scanner-input" className="block text-left text-xs font-bold text-brand-text-muted">{t('op_scan_input_label')}<RequiredMark/></label>
+                            <label htmlFor="pallet-scanner-input" className="sr-only">{t('op_scan_input_label')}</label>
                             <div className="relative">
                                 <input
                                     id="pallet-scanner-input"
@@ -219,7 +219,7 @@ export const OperatorPanelView: React.FC = () => {
                                     value={data.scannedId || ''}
                                     onChange={handleInputChange}
                                     aria-label={t('op_scan_input_label')}
-                                    aria-describedby="pallet-scanner-help pallet-scanner-status"
+                                    aria-describedby={data.isScanning || data.scanStatus === 'ERROR' ? 'pallet-scanner-help pallet-scanner-status' : 'pallet-scanner-help'}
                                     className="w-full bg-brand-bg/80 border-2 border-brand-border rounded-xl py-3 xl:py-4 px-5 xl:px-6 text-xl xl:text-2xl font-mono font-black text-brand-accent focus:ring-4 focus:ring-brand-accent/10 outline-none transition-all text-center tracking-widest uppercase shadow-inner"
                                     placeholder={t('op_scan_placeholder')}
                                     autoComplete="off"
@@ -228,20 +228,17 @@ export const OperatorPanelView: React.FC = () => {
                             </div>
                             <button type="submit" className="hidden" disabled={data.isScanning || data.isSubmitting}>{t('btn_scan')}</button>
 
-                            <div
-                                id="pallet-scanner-status"
-                                role="status"
-                                aria-live="polite"
-                                className={`flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider pt-1 ${data.scanStatus === 'ERROR' ? 'text-red-400' : 'text-brand-text-muted'}`}>
-                                {data.isScanning
-                                    ? t('op_scanning')
-                                    : data.scanStatus === 'ERROR'
-                                        ? t(data.unavailablePallet ? 'op_blocked_scan_status' : 'op_scan_retry')
-                                        : t('op_waiting_for_scanner')}
-                            </div>
-                            <p id="pallet-scanner-help" className="text-xs leading-relaxed text-brand-text-muted">
-                                {t('op_scan_help')}
-                            </p>
+                            {(data.isScanning || data.scanStatus === 'ERROR') && (
+                                <div
+                                    id="pallet-scanner-status"
+                                    role="status"
+                                    aria-live="polite"
+                                    className={`flex items-center justify-center gap-2 text-xs font-bold uppercase tracking-wider pt-1 ${data.scanStatus === 'ERROR' ? 'text-red-400' : 'text-brand-text-muted'}`}>
+                                    {data.isScanning
+                                        ? t('op_scanning')
+                                        : t(data.unavailablePallet ? 'op_blocked_scan_status' : 'op_scan_retry')}
+                                </div>
+                            )}
                             {data.lastScannedId && (
                                 <p className="text-xs text-brand-text-muted">
                                     {t('op_last_scanned')}: <span className="font-mono font-bold text-brand-accent">{data.lastScannedId}</span>

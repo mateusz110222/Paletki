@@ -1,3 +1,4 @@
+import {observe} from '../shared/monitor';
 import {APIError} from "encore.dev/api";
 import {t} from "../shared/i18n";
 
@@ -18,7 +19,19 @@ export class FisClient {
         private readonly fetchImplementation: typeof fetch = fetch,
     ) {}
 
-    private async call(
+    private async call(router: string, operation: string, body: Record<string,string>, lang?: string) {
+        const started = performance.now();
+        try {
+            const response = await this.request(router,operation,body,lang);
+            observe('fis',started,true);
+            return response;
+        } catch (error) {
+            observe('fis',started,false);
+            throw error;
+        }
+    }
+
+    private async request(
         router: string,
         operation: string,
         body: Record<string, string>,

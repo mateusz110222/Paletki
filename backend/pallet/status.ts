@@ -21,6 +21,7 @@ interface ChangeStatusParams extends LocalizedAuthorizedRequest {
     block_reason: AuditReason;
     new_status: PalletStatus;
     reset_cycles?: boolean | null;
+    expected_updated_at?: string;
 }
 
 interface BlockPalletParams extends LocalizedAuthorizedRequest {
@@ -55,15 +56,19 @@ async function changePalletStatus(
     lang?: string,
     maintenanceOnly = false,
     operatorPanelRequest = false,
+    expectedUpdatedAt?: string,
 ): Promise<void> {
     try {
         await using tx = await db.begin();
-        const row = await tx.queryRow<{id: number; status: PalletStatus}>`
-            SELECT id, status FROM pallets
+        const row = await tx.queryRow<{id: number; status: PalletStatus; updated_at: Date}>`
+            SELECT id, status, updated_at FROM pallets
             WHERE pallet_id = ${palletId} AND deleted_at IS NULL
             FOR UPDATE
         `;
         if (!row) throw APIError.notFound(t("pallet_not_found", lang));
+        if (expectedUpdatedAt !== undefined && Date.parse(expectedUpdatedAt) !== row.updated_at.getTime()) {
+            throw APIError.aborted(lang?.startsWith('en') ? 'Pallet changed. Reopen its current record.' : 'Dane palety zmieniły się. Otwórz ponownie aktualny wpis.');
+        }
         if (row.status === "Damaged" && newStatus === "Washing_Required") {
             throw APIError.failedPrecondition(t("report_washing_damaged", lang));
         }
@@ -119,6 +124,7 @@ export const ChangePalletStatus = api(
             params.acceptLanguage,
             auth.hasURDepartmentAccess && !auth.hasITDepartmentAccess && !auth.hasMEDepartmentAccess,
             !auth.hasITDepartmentAccess && !auth.hasURDepartmentAccess && !auth.hasMEDepartmentAccess,
+            params.expected_updated_at,
         );
     },
 );

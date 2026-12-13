@@ -1,3 +1,4 @@
+import {observe} from '../shared/monitor';
 import {Client} from 'ldapts';
 import {connect as connectTcp, type Socket} from 'node:net';
 import {performance} from 'node:perf_hooks';
@@ -34,9 +35,11 @@ export function createLdapClient(onConnection?: (durationMs: number, tlsMs?: num
             createSecureConnection: (...args: unknown[]): TLSSocket => {
                 const startedAt = startConnection();
                 const socket: TLSSocket = Reflect.apply(connect, undefined, args);
+                socket.once("error", () => observe('ldap',startedAt,false));
                 let tcpConnectedAt: number | undefined;
                 socket.once("connect", () => { tcpConnectedAt = performance.now(); });
                 socket.once("secureConnect", () => {
+                    observe('ldap',startedAt,true);
                     const securedAt = performance.now();
                     onConnection(securedAt - startedAt, tcpConnectedAt === undefined ? undefined : securedAt - tcpConnectedAt);
                 });
@@ -45,7 +48,11 @@ export function createLdapClient(onConnection?: (durationMs: number, tlsMs?: num
             createConnection: (...args: unknown[]): Socket => {
                 const startedAt = startConnection();
                 const socket: Socket = Reflect.apply(connectTcp, undefined, args);
-                socket.once("connect", () => onConnection(performance.now() - startedAt));
+                socket.once("error", () => observe('ldap',startedAt,false));
+                socket.once("connect", () => {
+                    observe('ldap',startedAt,true);
+                    onConnection(performance.now() - startedAt);
+                });
                 return socket;
             },
         } : {}),

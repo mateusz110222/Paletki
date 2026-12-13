@@ -1,3 +1,4 @@
+import {useAuth} from '../auth/AuthContext';
 import {DisplayModeControl} from '../components/DisplayModeControl';
 import React, {useEffect, useState} from 'react';
 import {Link, useSearchParams} from 'react-router';
@@ -104,10 +105,10 @@ const KpiCard: React.FC<{
         <div className="flex items-start justify-between gap-2 sm:gap-4">
             <div className="min-w-0">
                 <p className="text-xs font-bold uppercase tracking-[0.08em] sm:tracking-[0.16em] text-brand-text-muted wrap-break-word">{label}</p>
-                <p className="mt-3 text-3xl font-black tracking-tight text-brand-display">{value}</p>
+                <p className="mt-3 text-2xl sm:text-3xl tabular-nums wrap-anywhere font-black tracking-tight text-brand-display">{value}</p>
                 <p className="mt-1 text-xs font-medium text-brand-text-muted">{detail}</p>
             </div>
-            <div className="shrink-0 rounded-xl border border-brand-display/8 bg-brand-display/[0.035] p-2 sm:p-2.5 text-slate-300 transition-transform group-hover:-translate-y-0.5">
+            <div className="hidden sm:block shrink-0 rounded-xl border border-brand-display/8 bg-brand-display/[0.035] p-2 sm:p-2.5 text-slate-300 transition-transform group-hover:-translate-y-0.5">
                 {icon}
             </div>
         </div>
@@ -147,6 +148,7 @@ const StationMetric: React.FC<{
 
 export const PublicDashboardView: React.FC = () => {
     const {language, t} = useTranslation();
+    const {canAccessMaintenance,canManagePallets} = useAuth();
     const labels = {
         title: t('dashboard_title'),
         subtitle: t('dashboard_subtitle'),
@@ -462,7 +464,7 @@ export const PublicDashboardView: React.FC = () => {
                     </>
                 ) : (
                     <>
-                <section className="grid grid-cols-2 gap-3 lg:grid-cols-5 lg:gap-4">
+                <section className="grid grid-cols-2 gap-3 lg:grid-cols-5 lg:gap-4 [&>div:first-child]:border-brand-accent/50 [&>div:first-child]:bg-brand-accent/5">
                     <KpiCard label={labels.availability} value={`${metrics.availability}%`} detail={`${metrics.operational} / ${metrics.total}`} icon={<Gauge size="1.25rem"/>} tone="via-emerald-400/70"/>
                     <KpiCard label={labels.operational} value={metrics.operational} detail={`${metrics.total} ${labels.allPallets}`} icon={<Activity size="1.25rem"/>} tone="via-indigo-400/70"/>
                     <KpiCard label={labels.washSoon} value={metrics.dueSoon.length} detail="≥ 80%" icon={<TimerReset size="1.25rem"/>} tone="via-amber-300/70"/>
@@ -472,6 +474,14 @@ export const PublicDashboardView: React.FC = () => {
                     </div>
                 </section>
 
+                {(canAccessMaintenance || canManagePallets) && <nav className="flex flex-wrap gap-2 text-sm font-bold text-brand-accent">
+                    {canManagePallets && <Link className="rounded-xl border border-brand-border p-3" to="/admin">{t('nav_admin')} →</Link>}
+                    {canAccessMaintenance && <>
+                        <Link className="rounded-xl border border-brand-border p-3" to="/maintenance/service?tab=soon">{labels.washSoon} →</Link>
+                        <Link className="rounded-xl border border-brand-border p-3" to="/maintenance/service?tab=repairs">{labels.damaged} →</Link>
+                        <Link className="rounded-xl border border-brand-border p-3" to="/reports">{t('nav_reports')} →</Link>
+                    </>}
+                </nav>}
                 <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(360px,0.85fr)]">
                     <div className="dashboard-panel overflow-hidden rounded-2xl">
                         <PanelHeader icon={<Droplets size="1.0625rem"/>} title={labels.upcomingTitle} subtitle={labels.upcomingSubtitle} aside={

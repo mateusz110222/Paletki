@@ -19,13 +19,9 @@ export function CatalogView() {
     return <div className="space-y-4">
         <section className="overflow-hidden rounded-2xl border border-brand-border/70 bg-brand-surface">
             <div className="flex flex-col gap-5 p-5 sm:p-6 xl:flex-row xl:items-center xl:justify-between">
-                <div className="flex items-start gap-4">
+                <div className="flex items-center gap-4">
                     <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-brand-accent/25 bg-brand-accent/10 text-indigo-300"><FolderTree size={23}/></div>
-                    <div>
-                        <p className="mb-1 text-xs font-semibold text-brand-text-muted">{t('catalog_eyebrow')}</p>
-                        <h3 className="text-lg font-extrabold tracking-tight">{t('catalog_heading')}</h3>
-                        <p className="mt-1 text-sm leading-relaxed text-brand-text-muted">{t('catalog_intro')}</p>
-                    </div>
+                    <h3 className="text-lg font-extrabold tracking-tight">{t('catalog_heading')}</h3>
                 </div>
                 <div className="flex flex-col gap-2 sm:flex-row xl:shrink-0">
                     <button className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-brand-accent px-4 text-xs font-bold text-brand-on-accent transition hover:brightness-110" onClick={() => add('project')}><PlusCircle size={16}/>{t('btn_add_project')}</button>

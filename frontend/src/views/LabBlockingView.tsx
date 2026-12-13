@@ -28,7 +28,7 @@ function PolicyRow({name, rule, blocking, busy, feedback, onSave}: {
             <p className="wrap-anywhere text-sm font-bold">{name}</p>
             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-brand-text-muted">
                 <span aria-hidden="true" className={`size-2 rounded-full ${blocking ? 'bg-brand-accent' : 'bg-brand-text-muted/50'}`}/>
-                {t(blocking ? 'lab_policy_effective_on' : 'lab_policy_effective_off')}
+                {t(blocking ? 'lab_policy_effective_on' : 'lab_policy_effective_off')} · {t(rules.find(item => item.value === rule)!.label)}
             </p>
             {feedback}
         </div>
@@ -58,6 +58,7 @@ export function LabBlockingView() {
     });
     const mutation = useMutation({
         mutationFn: (change: StrainBlockingChange) => apiClient.pallet.UpdateStrainBlocking({...change, acceptLanguage: language}),
+        onError: () => queryClient.invalidateQueries({queryKey: ['lab-strain-blocking']}),
         onSuccess: () => invalidateAndBroadcast(queryClient, [['lab-strain-blocking'], ['lab-strain']]),
     });
     const projectCount = query.data?.projects.length ?? 0;
@@ -82,15 +83,36 @@ export function LabBlockingView() {
     }, [projectCount, search]);
 
     if (query.isPending) return <p role="status" className="text-sm text-brand-text-muted">{t('lab_loading')}</p>;
-    if (!query.data) return <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
-        <span>{getErrorMessage(query.error, t('lab_error'))}</span>
+    if (query.isError || !query.data) return <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+        {mutation.isSuccess && <strong>{language === 'pl' ? 'Zapisano, ale nie udało się odświeżyć ustawień.' : 'Saved, but refresh failed.'}</strong>}
+        {!mutation.isSuccess && <span>{t('lab_error')}</span>}
         <button type="button" className={retryButton} disabled={query.isFetching} onClick={() => void query.refetch()}>{t('lab_retry')}</button>
     </div>;
 
     const {blocking, projects, models} = query.data;
-    const project = projects.find(item => item.id === projectId) ?? projects[0];
     const term = search.trim().toLocaleLowerCase(language);
     const visibleProjects = projects.filter(item => item.name.toLocaleLowerCase(language).includes(term));
+    const project = visibleProjects.find(item => item.id === projectId) ?? visibleProjects[0];
+    const pl = language === 'pl';
+    const ruleLabel = (value: boolean | null) => t(rules.find(rule => rule.value === value)!.label);
+    const save = (change: Omit<StrainBlockingChange, 'expected_revision'>) => {
+        const defaults = new Map(projects.map(item => [item.id, item.blocking]));
+        const affected = models.reduce((total, model) => {
+            const inherited = defaults.get(model.project_id);
+            const before = blocking && (model.blocking ?? inherited ?? true);
+            const global = change.scope === 'global' ? change.blocking : blocking;
+            const parent = change.scope === 'project' && change.id === model.project_id ? change.blocking : inherited;
+            const override = change.scope === 'model' && change.id === model.id ? change.blocking : model.blocking;
+            return total + (before !== (global && (override ?? parent ?? true)) ? model.pallet_count : 0);
+        }, 0);
+        const target = change.scope === 'global' ? 'LAB / FIS' : change.scope === 'project' ? project.name
+            : project.name + ' / ' + models.find(item => item.id === change.id)?.name;
+        if (window.confirm(target + ' → ' + ruleLabel(change.blocking) + '\n' +
+            (pl ? 'Liczba palet ze zmianą reguły blokowania' : 'Pallets with a changed blocking policy') + ' • ' + affected)) {
+            mutation.mutate({...change, expected_revision: query.data!.revision,
+                expected_project_id: change.scope === 'model' ? project.id : undefined});
+        }
+    };
     const projectModels = models.filter(model => model.project_id === project?.id);
     const projectRule = project?.blocking ?? true;
     const feedback = (scope: StrainBlockingChange['scope'], id?: number) => {
@@ -113,7 +135,7 @@ export function LabBlockingView() {
                 </div>
             </div>
             <button type="button" role="switch" aria-checked={blocking} aria-labelledby="lab-global-blocking"
-                disabled={mutation.isPending} onClick={() => mutation.mutate({scope: 'global', blocking: !blocking})}
+                disabled={mutation.isPending} onClick={() => save({scope: 'global', blocking: !blocking})}
                 className="inline-flex min-h-11 items-center gap-3 rounded-lg border border-brand-border px-3 text-sm font-semibold hover:bg-brand-surface-high disabled:opacity-50">
                 {t(blocking ? 'lab_blocking_on' : 'lab_blocking_off')}
                 <span aria-hidden="true" className={`flex h-6 w-11 items-center rounded-full border p-0.5 transition-colors ${blocking ? 'border-brand-accent bg-brand-accent' : 'border-brand-border bg-brand-bg'}`}>
@@ -167,7 +189,7 @@ export function LabBlockingView() {
                 </header>
                 <PolicyRow name={t('lab_policy_whole_project')} rule={project.blocking} blocking={blocking && projectRule}
                     busy={mutation.isPending} feedback={feedback('project', project.id)}
-                    onSave={value => mutation.mutate({scope: 'project', id: project.id, blocking: value})}/>
+                    onSave={value => save({scope: 'project', id: project.id, blocking: value})}/>
                 <h3 className="flex items-center gap-2 border-y border-brand-border/60 bg-brand-bg/35 px-4 py-3 text-sm font-semibold sm:px-5">
                     <Layers3 size={16} aria-hidden="true"/>{t('lab_policy_models')}
                 </h3>
@@ -175,9 +197,35 @@ export function LabBlockingView() {
                     {projectModels.length === 0 && <p className="px-4 py-3 text-sm text-brand-text-muted sm:px-5">{t('lab_policy_no_models')}</p>}
                     {projectModels.map(model => <PolicyRow key={model.id} name={model.name} rule={model.blocking}
                         blocking={blocking && (model.blocking ?? projectRule)} busy={mutation.isPending} feedback={feedback('model', model.id)}
-                        onSave={value => mutation.mutate({scope: 'model', id: model.id, blocking: value})}/>)}
+                        onSave={value => save({scope: 'model', id: model.id, blocking: value})}/>)}
                 </div>
             </section>}
         </div>
+
+    </section>;
+}
+
+export function LabHistoryView() {
+    const {apiClient,user} = useAuth();
+    const {t,language} = useTranslation();
+    const pl = language === 'pl';
+    const query = useQuery({
+        queryKey:['lab-strain-blocking',user?.username,language],
+        queryFn:()=>apiClient.pallet.GetStrainBlocking({acceptLanguage:language}),
+        retry:false,
+    });
+    const label = (value:boolean|null) => t(rules.find(rule=>rule.value===value)!.label);
+    return <section className="mx-auto max-w-4xl rounded-2xl border border-brand-border bg-brand-surface p-5">
+        <header className="flex items-center justify-between gap-3">
+            <h2 className="font-bold">{pl ? 'Ostatnie zmiany blokowania FIS' : 'Latest FIS blocking changes'}</h2>
+            <button className={retryButton} disabled={query.isFetching} onClick={()=>void query.refetch()}>{t('btn_refresh_pallets')}</button>
+        </header>
+        {query.isError ? <p role="alert">{t('lab_error')}</p> : query.isPending ? <p>{t('lab_loading')}</p>
+            : !query.data.history.length ? <p className="py-10 text-center text-sm text-brand-text-muted">{pl ? 'Nie zmieniono jeszcze żadnej reguły.' : 'No rules have been changed yet.'}</p>
+            : <ol className="mt-4 divide-y divide-brand-border">{query.data.history.map(item=><li key={item.revision} className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm">
+                <div className="min-w-0 wrap-anywhere"><strong>{item.target_name}</strong>
+                    <p className="text-xs text-brand-text-muted">{item.changed_by} · {new Date(item.changed_at).toLocaleString(language)}</p></div>
+                <span className="rounded-lg bg-brand-bg px-3 py-2">{label(item.old_rule)} → <strong className="text-brand-accent">{label(item.new_rule)}</strong></span>
+            </li>)}</ol>}
     </section>;
 }

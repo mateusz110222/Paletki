@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom';
 import {createContext, use, useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
 import {CheckCircle2, AlertCircle, X} from 'lucide-react';
 import {useTranslation} from '../i18n/LanguageContext';
@@ -33,7 +34,16 @@ export function ToastProvider({children}: {children: ReactNode}) {
         setNotices(current => [...current.slice(-4), {id, message, tone}]);
     }, []);
     const dismiss = useCallback((id: number) => setNotices(current => current.filter(n => n.id !== id)), []);
-    return <ToastContext value={notify}>{children}<div className="pointer-events-none fixed bottom-4 right-4 z-[120] flex max-h-[80dvh] w-[min(26rem,calc(100vw-2rem))] flex-col gap-2 overflow-y-auto">
+    const [host,setHost] = useState<Element|null>(null);
+    useEffect(() => {
+        if (!notices.length) return;
+        const locate = () => setHost([...document.querySelectorAll('dialog[open], .modal-overlay[data-state="open"]')].at(-1) ?? document.body);
+        locate();
+        const observer = new MutationObserver(locate);
+        observer.observe(document.body,{subtree:true, childList:true, attributes:true, attributeFilter:['open','data-state']});
+        return () => observer.disconnect();
+    },[notices.length]);
+    return <ToastContext value={notify}>{children}{host && notices.length > 0 && createPortal(<div className="pointer-events-none fixed bottom-4 right-4 z-[120] flex max-h-[80dvh] w-[min(26rem,calc(100vw-2rem))] flex-col gap-2 overflow-y-auto">
         {notices.map(notice => <ToastItem key={notice.id} notice={notice} dismiss={dismiss}/>)}
-    </div></ToastContext>;
+    </div>,host)}</ToastContext>;
 }

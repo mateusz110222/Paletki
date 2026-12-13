@@ -56,6 +56,7 @@ export interface GetPalletResponse {
 
 interface PalletPageParams extends LocalizedRequest {
     limit?: Query<number & Min<1> & Max<200>>;
+    maintenance_only?: Query<boolean>;
     after_id?: Query<number & Min<0>>;
     offset?: Query<number & Min<0>>;
     query?: Query<string>;
@@ -112,6 +113,7 @@ export interface AddPalletRangeResponse {
 }
 
 interface UpdatePalletParams extends LocalizedRequest {
+    expected_updated_at?: string;
     machine?: PalletMachine;
     pallet_id: string;
     fis?: FisUnit | null;
@@ -243,6 +245,8 @@ export const GetAllPallets = api(
         const rows = await db.queryAll<PalletRecord>`
             SELECT * FROM pallet_details
             WHERE deleted_at IS NULL
+              AND (${!params.maintenance_only} OR status IN ('Damaged','Washing_Required')
+                   OR (status = 'Active' AND max_cycles > 0 AND current_cycles >= max_cycles * 0.8))
               AND (${afterId}::bigint IS NULL OR id > ${afterId})
               AND (${project}::text IS NULL OR project = ${project})
               AND (${model}::text IS NULL OR model = ${model})
@@ -555,6 +559,10 @@ export const UpdatePallet = api(
                 FOR UPDATE OF a
             `;
             if (!existing) throw APIError.notFound(t("pallet_not_found", lang));
+            if (params.expected_updated_at !== undefined && Date.parse(params.expected_updated_at) !== new Date(existing.updated_at).getTime()) {
+                throw APIError.aborted(lang?.startsWith('en') ? 'Pallet changed. Refresh and reopen the editor.'
+                    : 'Dane palety zmieniły się. Odśwież tabelę i otwórz edycję ponownie.');
+            }
             const newFis = params.fis ?? existing.fis;
             const newMachine = params.machine ?? existing.machine;
             if (!["WSM", "SSM", "COAT"].includes(newMachine)) throw APIError.invalidArgument(t("machine_invalid", lang));

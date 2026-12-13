@@ -30,6 +30,7 @@ export const refreshPalletData = (
     ['operator-reports'],
     ['reports'],
     ['lab-strain'],
+    ['lab-strain-blocking'],
     ['public-dashboard'],
     ...extraKeys,
 ]);

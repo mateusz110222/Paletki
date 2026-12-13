@@ -1,3 +1,4 @@
+import {GetSyncMonitor} from './health';
 import {beforeAll, beforeEach, afterAll, describe, expect, it, vi} from 'vitest';
 import {Pool, type PoolClient} from 'pg';
 import {readFileSync, readdirSync} from 'node:fs';
@@ -89,7 +90,11 @@ import {ProcessFisOutbox, ReconcileFisOutbox, enqueueFisSync} from './fis-outbox
 import {db} from './db';
 import {localizeAuditLog} from './audit-description';
 import {GetStrainHistory, GetStrainPallets, RecordStrainMeasurement, RecordStrainMeasurements} from './strain';
-import {GetStrainBlocking, UpdateStrainBlocking} from './strain-blocking';
+import {GetStrainBlocking, UpdateStrainBlocking as savePolicy} from './strain-blocking';
+async function UpdateStrainBlocking(change: {scope: 'global' | 'project' | 'model'; id?: number; blocking: boolean | null}) {
+    const {revision} = await GetStrainBlocking({});
+    return savePolicy({...change, expected_revision: revision, expected_project_id: change.scope === 'model' ? 1 : undefined});
+}
 import {GetSolderingPallet, RegisterSolderingCycle, SetSolderingStationPallet} from '../fis/soldering';
 
 const operator: AuthData = {fullName: 'Operator A', hasITDepartmentAccess: false, hasURDepartmentAccess: false, hasMEDepartmentAccess: false} as AuthData;
@@ -138,6 +143,21 @@ suite('operator reports and reporting against isolated PostgreSQL', () => {
         await state.pool!.query("INSERT INTO projects(id,name) VALUES(1,'Project'); INSERT INTO pallet_models(id,project_id,name) VALUES(1,1,'Model'); INSERT INTO pallets(pallet_id,project_id,model_id,max_cycles,nests,created_by) VALUES('PAL-01',1,1,100,1,'IT A')");
     });
     afterAll(async () => {await state.pool?.end();});
+    it('rejects stale admin and service updates, scopes the maintenance list and reports synchronization', async () => {
+        state.auth = itUser;
+        const pallet_id = 'PAL-01';
+        const expected_updated_at = (await GetPallet({pallet_id})).pallet.updated_at;
+        await UpdatePallet({pallet_id, expected_updated_at, nests: 3});
+        await expect(UpdatePallet({pallet_id, expected_updated_at, nests: 4, acceptLanguage:'en'})).rejects.toThrow(/changed/i);
+        await expect(ChangePalletStatus({pallet_id, expected_updated_at, new_status:'Blocked', block_reason:'test'})).rejects.toThrow();
+        expect((await GetPallet({pallet_id})).pallet.nests).toBe(3);
+        expect((await GetAllPallets({maintenance_only:true})).pallets).toHaveLength(0);
+        await state.pool!.query("UPDATE pallets SET current_cycles=80 WHERE pallet_id='PAL-01'");
+        expect((await GetAllPallets({maintenance_only:true})).pallets).toHaveLength(1);
+        await state.pool!.query("INSERT INTO fis_outbox(idempotency_key,pallet_id,operation,payload,status,attempts) VALUES(gen_random_uuid(),'PAL-01','SYNC','{}','dead',4)");
+        expect(await GetSyncMonitor({ids:[pallet_id],group:'dead'})).toMatchObject({dead:1, jobs:[{pallet_id,attempts:4}], latest:[{pallet_id,status:'dead'}]});
+    });
+
     it('requires LAB membership, audits measurements and checks FIS eligibility on the Warsaw calendar', async () => {
         const pallet = {pallet_id: 'PAL-01'};
         const station = {...pallet, station: 'SOLDER-01'};
@@ -205,6 +225,36 @@ suite('operator reports and reporting against isolated PostgreSQL', () => {
         await expect(GetSolderingPallet(pallet)).rejects.toMatchObject(blocked);
         await UpdateStrainBlocking({scope: 'model', id: 1, blocking: false});
         await expect(RegisterSolderingCycle(station)).resolves.toMatchObject({current_cycles: 2});
+    });
+    it('never applies an open LAB form to a model transferred to another project', async () => {
+        const lab = {...operator, userID:'lab-user',hasLabAccess:true};
+        state.auth = lab;
+        const before = await GetStrainBlocking({});
+        expect(before.models[0].pallet_count).toBe(1);
+        state.auth = itUser;
+        await state.pool!.query("INSERT INTO projects(id,name) VALUES(2,'Destination')");
+        await UpdateModel({id:1,name:'Model',project_id:2,expected_project_id:1});
+        state.auth = lab;
+        await expect(savePolicy({scope:'model', id:1, blocking:false, expected_revision:before.revision,
+            expected_project_id:before.models[0].project_id})).rejects.toThrow();
+        expect((await GetStrainBlocking({})).models[0]).toMatchObject({project_id:2,blocking:null});
+    });
+
+    it('counts only newly queued FIS jobs on a repeated reconciliation', async () => {
+        expect((await ReconcileFisOutbox(workerCredentials)).queued).toBe(1);
+        expect((await ReconcileFisOutbox(workerCredentials)).queued).toBe(0);
+    });
+
+    it('preserves policy history and rejects stale revisions and model assignments', async () => {
+        state.auth = {...operator, userID: 'lab-user', hasLabAccess: true};
+        const before = await GetStrainBlocking({});
+        const change = {scope: 'model' as const, id: 1, blocking: false, expected_revision: before.revision};
+        await expect(savePolicy({...change, expected_project_id: 999})).rejects.toThrow();
+        await savePolicy({...change, expected_project_id: 1});
+        await expect(savePolicy({...change, blocking: true, expected_project_id: 1})).rejects.toThrow();
+        const after = await GetStrainBlocking({});
+        expect(after.revision).toBe(before.revision + 1);
+        expect(after.history[0]).toMatchObject({changed_by: 'lab-user', new_rule: false});
     });
     it('records a LAB selection atomically and accepts retries', async () => {
         const params = {pallet_ids: ['PAL-01', 'PAL-02'], measured_on: '2025-01-01'};
@@ -941,4 +991,37 @@ suite('operator reports and reporting against isolated PostgreSQL', () => {
         expect((await GetOperatorReports({pallet_id: 'PAL-01'})).reports).toHaveLength(0);
         expect((await state.pool!.query("SELECT status,block_reason FROM pallets WHERE pallet_id='PAL-01'")).rows[0]).toEqual({status: 'Active', block_reason: null});
     });
+    it('rolls back a new pallet when its FIS outbox insert fails', async () => {
+        state.auth = itUser;
+        await state.pool!.query(`CREATE FUNCTION test_reject_outbox_insert() RETURNS trigger AS $$
+            BEGIN
+                IF NEW.pallet_id = 'PALLET-ROLLBACK' THEN RAISE EXCEPTION 'intentional outbox failure'; END IF;
+                RETURN NEW;
+            END; $$ LANGUAGE plpgsql;
+            CREATE TRIGGER test_reject_outbox_insert BEFORE INSERT ON fis_outbox
+            FOR EACH ROW EXECUTE FUNCTION test_reject_outbox_insert();`);
+        try {
+            const params = {project:'Project',model:'Model',machine:'WSM',fis:1,nests:1,max_cycles:100,status:'Active'} as const;
+            await AddPallet({...params,pallet_id:'PALLET-OK'});
+            await expect(AddPallet({...params,pallet_id:'PALLET-ROLLBACK'})).rejects.toThrow();
+            expect((await state.pool!.query("SELECT id FROM pallets WHERE pallet_id='PALLET-ROLLBACK'")).rowCount).toBe(0);
+        } finally {
+            await state.pool!.query('DROP TRIGGER test_reject_outbox_insert ON fis_outbox; DROP FUNCTION test_reject_outbox_insert()');
+        }
+    });
+
+    if (process.env.PALLETX_BENCHMARK === '1') it('paginates a synthetic 100k history', async () => {
+        await state.pool!.query(`INSERT INTO pallet_audit_logs(pallet_id,operator_id,previous_status,new_status,description,timestamp)
+            SELECT 'PAL-01','Benchmark','Active','Damaged','Test',now() - n * interval '1 minute'
+            FROM generate_series(1,100000) n;
+            ANALYZE pallet_audit_logs`);
+        const start = performance.now();
+        const first = await GetReports({mode:'history',limit:200});
+        const split = performance.now();
+        const next = await GetReports({mode:'history',limit:200,before_timestamp:first.next_before_timestamp,before_id:first.next_before_id});
+        console.log('100k history, first / cursor (ms)',Math.round(split-start),Math.round(performance.now()-split));
+        expect(first.rows).toHaveLength(200);
+        expect(next.rows).toHaveLength(200);
+        expect(first.rows[199].timestamp).not.toEqual(next.rows[0].timestamp);
+    },60000);
 });

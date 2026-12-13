@@ -268,12 +268,12 @@ export const ReconcileFisOutbox = api(
                         'details', jsonb_build_object('pallet_id', pallet_id, 'project', project, 'model', model),
                         'operator', 'SYSTEM_RECONCILIATION', 'only_if_missing', true)
                     ELSE jsonb_build_object('fis', fis, 'pallet_id', pallet_id) END
-                FROM batch ORDER BY id ON CONFLICT (idempotency_key) DO NOTHING
+                FROM batch ORDER BY id ON CONFLICT (idempotency_key) DO NOTHING RETURNING id
             )
             UPDATE fis_reconciliation_state
             SET last_pallet_id = COALESCE((SELECT MAX(id) FROM batch), 0), updated_at = NOW()
             WHERE singleton = TRUE
-            RETURNING (SELECT COUNT(*)::int FROM batch) AS queued
+            RETURNING (SELECT COUNT(*)::int FROM enqueued) AS queued
         `;
         await tx.commit();
         return result ?? {queued: 0};

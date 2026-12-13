@@ -1,6 +1,6 @@
 import React, {useCallback, useLayoutEffect, useRef, useState} from 'react';
 import {NavLink} from 'react-router';
-import {BookOpen, FlaskConical, FolderTree, BarChart3, LayoutDashboard, LucideIcon, Scan, Tv, Wrench, X, Code2} from 'lucide-react';
+import {ListChecks, PanelLeftOpen, PanelLeftClose, BookOpen, FlaskConical, FolderTree, BarChart3, LayoutDashboard, LucideIcon, Scan, Tv, Wrench, X, Code2} from 'lucide-react';
 import {useTranslation} from '../i18n/LanguageContext.tsx';
 
 function supportsTopLayerExit(el: HTMLDialogElement) {
@@ -17,6 +17,7 @@ interface NavItem {
 }
 
 interface SidebarProps {
+    username?: string;
     canManagePallets: boolean;
     isMaintenanceOnly: boolean;
     canAccessMaintenance: boolean;
@@ -26,6 +27,7 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
+    username,
     canManagePallets,
     isMaintenanceOnly,
     canAccessMaintenance,
@@ -33,10 +35,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     mobileOpen = false,
     onMobileClose = () => undefined,
 }) => {
-    const {t} = useTranslation();
+    const {t, language} = useTranslation();
+    const [compact, setCompact] = useState(() => {
+        try { return localStorage.getItem('sidebar.compact') === '1'; } catch { return false; }
+    });
     const mobileDialog = useRef<HTMLDialogElement>(null);
     const closeTimer = useRef<number | null>(null);
     const closeSeq = useRef(0);
+    const toggleLabel = language === 'pl' ? (compact ? 'Rozwiń menu' : 'Zwiń menu') : (compact ? 'Expand menu' : 'Collapse menu');
     const [closing, setClosing] = useState(false);
     const showDrawerContent = mobileOpen || closing;
 
@@ -122,6 +128,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const navItems: NavItem[] = [
         ...(canManagePallets ? [{path: '/catalog', label: t('nav_catalog'), icon: FolderTree}] : []),
         ...(canManagePallets ? [{path: '/admin', label: t('nav_admin'), icon: LayoutDashboard}] : []),
+        ...(canManagePallets ? [{path:'/fis-outbox',label:'FIS Outbox',icon:ListChecks}] : []),
         ...(!isMaintenanceOnly ? [{path: '/operator', label: t('nav_operator'), icon: Scan}] : []),
         ...(canAccessMaintenance ? [{path: '/maintenance', label: t('nav_maintenance'), icon: Wrench}] : []),
         ...(canAccessLab ? [{path: '/lab', label: 'LAB', icon: FlaskConical}] : []),
@@ -130,14 +137,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {path: '/documentation', label: t('nav_documentation'), icon: BookOpen},
     ];
 
+    const adminDestination = () => {
+        try {
+            const filters = sessionStorage.getItem('admin.filters.' + username);
+            return filters?.startsWith('?') ? '/admin' + filters : '/admin';
+        } catch { return '/admin'; }
+    };
     const navigation = (onNavigate?: () => void) => (
         <nav className="flex-1 overflow-y-auto p-3 xl:p-4 space-y-1">
             {navItems.map((item) => {
                 const Icon = item.icon;
                 return (
                     <NavLink
-                        key={item.path}
-                        to={item.path}
+                        key={item.path} title={item.label} aria-label={item.label}
+                        to={item.path === '/admin' ? adminDestination() : item.path}
                         onClick={onNavigate}
                         className={({isActive}) =>
                             `app-nav-link w-full flex items-center gap-2.5 xl:gap-3 px-3 xl:px-4 py-2.5 xl:py-3 rounded text-xs font-bold uppercase tracking-wider transition-all ${
@@ -174,9 +187,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     );
 
     return <>
-        <aside className="hidden lg:flex flex-col w-52 xl:w-64 bg-brand-surface border-r border-brand-border h-dvh sticky top-0 shrink-0">
-            <div className="p-4 xl:p-6 border-b border-brand-border">
-                <span className="text-lg font-black tracking-wider text-brand-accent">{t('app_name')}</span>
+        <aside data-compact={compact} className="hidden lg:flex flex-col w-60 xl:w-64 motion-safe:transition-[width] bg-brand-surface border-r border-brand-border h-dvh sticky top-0 shrink-0">
+            <div className="flex min-h-20 items-center justify-between gap-2 border-b border-brand-border p-4">
+                {!compact && <div>
+                    <span className="block text-lg font-black tracking-wider text-brand-accent">{t('app_name')}</span>
+                    <span className="block text-xs text-brand-text-muted">{language === 'pl' ? 'Zarządzanie paletami' : 'Pallet management'}</span>
+                </div>}
+                <button type="button" className="grid size-10 shrink-0 place-items-center rounded-xl text-brand-text-muted hover:bg-brand-surface-high hover:text-brand-text"
+                    aria-expanded={!compact} aria-label={toggleLabel} title={toggleLabel}
+                    onClick={() => {
+                        setCompact(!compact);
+                        try { localStorage.setItem('sidebar.compact', compact ? '0' : '1'); } catch { /* optional preference */ }
+                    }}>
+                    {compact ? <PanelLeftOpen size={19}/> : <PanelLeftClose size={19}/>}
+                </button>
             </div>
             {navigation()}
             {authorFooter}

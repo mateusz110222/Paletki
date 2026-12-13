@@ -120,7 +120,7 @@ export function ModalTransition({
                 panel.setAttribute('aria-labelledby', heading.id);
             }
         }
-        if (!panel.contains(document.activeElement)) (focusableChildren(panel)[0] ?? panel).focus();
+        if (!panel.contains(document.activeElement)) (focusableChildren(panel)[0] ?? panel).focus({preventScroll: true});
         return () => {
             const wasTop = openDialogs.at(-1) === overlay;
             openDialogs.splice(openDialogs.indexOf(overlay), 1);
@@ -131,7 +131,7 @@ export function ModalTransition({
                 const topDialog = openDialogs.at(-1);
                 if ((!overlay.isConnected || overlay.dataset.state === 'closing') &&
                     previousFocus instanceof HTMLElement && previousFocus.isConnected &&
-                    (!topDialog || topDialog.contains(previousFocus))) previousFocus.focus();
+                    (!topDialog || topDialog.contains(previousFocus))) previousFocus.focus({preventScroll: true});
             });
         };
     }, [isExiting, previousFocus, titleId]);
@@ -155,6 +155,12 @@ export function ModalTransition({
                 tabIndex={-1}
                 className="modal-panel relative z-10 flex w-full justify-center"
                 onKeyDown={event => {
+                    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.defaultPrevented) {
+                        const form = (event.target as HTMLElement).closest('form');
+                        const save = form?.querySelector<HTMLButtonElement>('button[type="submit"]:enabled');
+                        if (save) { event.preventDefault(); form?.requestSubmit(save); }
+                        return;
+                    }
                     if (event.key !== 'Tab' || event.defaultPrevented) return;
                     const controls = focusableChildren(event.currentTarget);
                     const first = controls[0], last = controls.at(-1);

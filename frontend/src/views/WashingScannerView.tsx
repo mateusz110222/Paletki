@@ -2,8 +2,8 @@ import {ModalFormActions} from '../components/ModalFormActions';
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {Link} from 'react-router';
 import {useQuery, useQueryClient} from '@tanstack/react-query';
-import {ArrowRight, CheckCircle2, WashingMachine, X} from 'lucide-react';
-import type {Pallet} from '@backend/shared/types';
+import {ArrowRight, CheckCircle2, History, UserRound, WashingMachine, X} from 'lucide-react';
+import {PALLET_STATUSES, type Pallet, type PalletStatus} from '@backend/shared/types';
 import {useAuth} from '../auth/AuthContext';
 import {useTranslation} from '../i18n/LanguageContext';
 import {asPallet} from '../lib/api';
@@ -104,9 +104,9 @@ export function WashingScannerView() {
     return <div className="mx-auto w-full max-w-6xl space-y-3">
         <section className="overflow-hidden rounded-2xl border border-brand-border bg-brand-surface">
             <div className="h-1 bg-emerald-400/70"/>
-            <header className="flex items-start gap-3 border-b border-brand-border px-4 py-4 sm:px-5">
-                <WashingMachine size={22} className="mt-1 shrink-0 text-brand-text-muted"/>
-                <div><h1 className="text-xl font-bold text-brand-text">{t('washing_panel_title')}</h1><p className="mt-1 max-w-2xl text-xs leading-relaxed text-brand-text-muted">{t('washing_confirm_hint')}</p></div>
+            <header className="flex items-center gap-3 border-b border-brand-border px-4 py-4 sm:px-5">
+                <WashingMachine size={22} className="shrink-0 text-brand-text-muted"/>
+                <h1 className="text-xl font-bold text-brand-text">{t('washing_panel_title')}</h1>
             </header>
             {/* Two equal columns share the available width with one 20px gap. */}
             <div className={`grid items-start gap-5 p-4 sm:p-5 ${pallet ? 'lg:grid-cols-2' : ''}`}>
@@ -123,22 +123,35 @@ export function WashingScannerView() {
                     {allowed && !confirmed && <button ref={confirmButton} type="button" disabled={saving || scanning} onClick={() => {setConfirmError(''); setConfirmOpen(true);}} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 px-4 text-sm font-bold text-brand-on-accent hover:bg-emerald-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 disabled:opacity-50"><CheckCircle2 size={18}/>{t('washing_open_confirmation')}</button>}
                 </div>}
                 </div>
-                {pallet && <section aria-labelledby="washing-history-title" className="min-w-0 rounded-xl bg-brand-bg p-4">
-                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                            <h3 id="washing-history-title" className="text-sm font-semibold text-brand-text">{t('washing_recent_history')}</h3>
-                            <Link {...palletHistoryDestination('maintenance', pallet.pallet_id)} className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-brand-text-muted hover:text-brand-text focus-visible:outline-2 focus-visible:outline-brand-accent">{t('washing_full_history')}<ArrowRight size={14}/></Link>
-                        </div>
-                        {recentHistory.isPending && <p role="status" className="py-3 text-sm text-brand-text-muted">{t('history_loading')}</p>}
-                        {recentHistory.isError && <div role="alert" className="py-3 text-sm text-brand-text-muted"><p>{t('history_load_error')}</p><button type="button" onClick={() => void recentHistory.refetch()} className="mt-2 min-h-11 font-semibold text-brand-text underline underline-offset-4">{t('washing_history_retry')}</button></div>}
-                        {!recentHistory.isPending && !recentHistory.isError && recentHistory.data?.length === 0 && <p className="py-3 text-sm text-brand-text-muted">{t('washing_history_empty')}</p>}
-                        {!recentHistory.isError && <ol className="max-h-80 overflow-y-auto overscroll-contain divide-y divide-brand-border/50" tabIndex={0} aria-label={t('washing_recent_history')}>
-                            {recentHistory.data?.map(entry => <li key={entry.id} className="space-y-2 py-3">
-                                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs text-brand-text-muted">
-                                    <span className="break-words">{entry.operator_id}</span>
-                                    <time dateTime={entry.timestamp} className="tabular-nums">{new Date(entry.timestamp).toLocaleString(language === 'pl' ? 'pl-PL' : 'en-GB', {dateStyle: 'short', timeStyle: 'short'})}</time>
+                {pallet && <section aria-labelledby="washing-history-title" className="min-w-0 overflow-hidden rounded-xl border border-brand-border bg-brand-bg">
+                        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-brand-border bg-brand-surface/60 px-4 py-3">
+                            <div className="flex items-center gap-2">
+                                <History size={16} className="shrink-0 text-brand-text-muted" aria-hidden="true"/>
+                                <h3 id="washing-history-title" className="text-xs font-bold uppercase tracking-wider text-brand-text-muted">{t('washing_recent_history')}</h3>
+                            </div>
+                            <Link {...palletHistoryDestination('maintenance', pallet.pallet_id)} className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs font-bold text-brand-accent transition-colors hover:bg-brand-accent/10 focus-visible:outline-2 focus-visible:outline-brand-accent">{t('washing_full_history')}<ArrowRight size={14} aria-hidden="true"/></Link>
+                        </header>
+                        {recentHistory.isPending && <p role="status" className="px-4 py-6 text-center text-sm text-brand-text-muted">{t('history_loading')}</p>}
+                        {recentHistory.isError && <div role="alert" className="px-4 py-5 text-sm text-brand-text-muted"><p>{t('history_load_error')}</p><button type="button" onClick={() => void recentHistory.refetch()} className="mt-2 min-h-10 font-semibold text-brand-text underline underline-offset-4">{t('washing_history_retry')}</button></div>}
+                        {!recentHistory.isPending && !recentHistory.isError && recentHistory.data?.length === 0 && <p className="px-4 py-6 text-center text-sm text-brand-text-muted">{t('washing_history_empty')}</p>}
+                        {!recentHistory.isError && Boolean(recentHistory.data?.length) && <ol className="divide-y divide-brand-border/60" aria-label={t('washing_recent_history')}>
+                            {recentHistory.data?.map(entry => <li key={entry.id} className="space-y-2 px-4 py-3.5 transition-colors hover:bg-brand-surface/40">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    {PALLET_STATUSES.includes(entry.new_status as PalletStatus)
+                                        ? <PalletStatusSpan status={entry.new_status as PalletStatus}/>
+                                        : <span className="inline-flex rounded-full border border-brand-border bg-brand-surface px-2 py-0.5 text-xs font-bold uppercase text-brand-text-muted">{entry.new_status}</span>}
+                                    <time dateTime={entry.timestamp} className="text-xs font-medium tabular-nums text-brand-text-muted">{new Date(entry.timestamp).toLocaleString(language === 'pl' ? 'pl-PL' : 'en-GB', {dateStyle: 'short', timeStyle: 'short'})}</time>
                                 </div>
-                                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-brand-text">{entry.description || t('washing_history_no_description')}</p>
-                                {entry.comment && !entry.description.includes(entry.comment) && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-brand-text"><span className="text-brand-text-muted">{t('history_comment')}: </span>{entry.comment}</p>}
+                                <p className="whitespace-pre-wrap break-words text-sm font-semibold leading-snug text-brand-text">{entry.description || t('washing_history_no_description')}</p>
+                                {entry.comment && !entry.description.includes(entry.comment) && (
+                                    <p className="whitespace-pre-wrap break-words rounded-lg border border-brand-border/70 bg-brand-surface/70 px-3 py-1.5 text-xs leading-relaxed text-brand-text">
+                                        <span className="font-semibold text-brand-text-muted">{t('history_comment')}: </span>{entry.comment}
+                                    </p>
+                                )}
+                                <p className="flex items-center justify-end gap-1.5 text-xs text-brand-text-muted">
+                                    <UserRound size={12} className="shrink-0" aria-hidden="true"/>
+                                    <span className="break-words">{entry.operator_id}</span>
+                                </p>
                             </li>)}
                         </ol>}
                     </section>}
