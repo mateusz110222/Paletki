@@ -907,8 +907,6 @@ html[data-modal-open], html:has(dialog:modal) {
 html[data-density="compact"] .staff-screen { --row-gap: .375rem; }
 @media (min-width: 48rem) {
   .staff-main tbody td { padding-block: var(--row-gap); }
-  .staff-main thead th { position: sticky; top: 0; z-index: 2; background: var(--color-brand-surface-high); }
-  .staff-main thead th.sticky { z-index: 3; }
 }
 .staff-main tbody tr:is(:focus-within,:has(input:checked),[data-edited=true]) {
   background: color-mix(in srgb,var(--color-brand-accent) 12%,var(--color-brand-surface));
