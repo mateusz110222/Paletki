@@ -43,7 +43,7 @@ jobs:
           node --test deploy/deployment.test.mjs
 
   publish:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    if: github.repository == 'mateusz110222/Paletki' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     needs: verify
     runs-on: ubuntu-latest
     permissions:
@@ -101,7 +101,7 @@ jobs:
           done
 
   deploy:
-    if: vars.ENABLE_PRODUCTION_DEPLOY == 'true'
+    if: github.repository == 'mateusz110222/Paletki' && vars.ENABLE_PRODUCTION_DEPLOY == 'true'
     needs: publish
     runs-on: [self-hosted, linux, x64, paletki-production]
     environment: production

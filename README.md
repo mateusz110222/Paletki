@@ -276,6 +276,10 @@ pnpm check
 
 ## Automated Production Deployment (GitHub Actions)
 
+Both repositories run verification. Only `mateusz110222/Paletki` publishes images
+from `master` and deploys when `ENABLE_PRODUCTION_DEPLOY` is set to `true`.
+The `BW-SFS/Paletki` mirror skips both jobs, including on manual runs.
+
 The recommended setup builds and tests on GitHub-hosted runners, publishes
 backend/frontend/migration images to GHCR with the commit SHA, and deploys through
 a dedicated Linux runner on the production server. Production secrets stay in

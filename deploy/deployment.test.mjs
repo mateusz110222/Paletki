@@ -35,6 +35,11 @@ test('pull requests never reach publishing or the production runner', () => {
     assert.equal(workflow.jobs.verify['runs-on'], 'ubuntu-latest');
     assert.match(workflow.jobs.publish.if, /github.event_name != 'pull_request'/);
     assert.match(workflow.jobs.publish.if, /refs\/heads\/master/);
+    for (const job of [workflow.jobs.publish, workflow.jobs.deploy]) {
+        assert.ok(job.if.startsWith("github.repository == 'mateusz110222/Paletki' && "));
+        assert.ok(!job.if.includes('||'));
+    }
+    assert.ok(workflow.jobs.deploy.if.includes("vars.ENABLE_PRODUCTION_DEPLOY == 'true'"));
     assert.equal(workflow.jobs.deploy.needs, 'publish');
     assert.equal(workflow.jobs.deploy.environment, 'production');
     assert.match(workflow.concurrency['cancel-in-progress'], /github.event_name == 'pull_request'/);
